@@ -73,6 +73,23 @@ distinct. Install all seven `APIKeyExchangeMigrationSource` successor steps
 before source/client bootstrap and runtime opt-in. Plain OAuth history suffices;
 workload/device capabilities are not mandatory or implicitly enabled.
 
+Use `NewUserAPIKeyResourceVerifier(pool, config, keys, policy)` to authorize
+actual opaque access from that modern USER source and its access descendants.
+It uses the existing `ResourceVerificationConfig` for one trusted tenant,
+Basic client/version, issuer/environment, resource and scope catalog. It reads
+the actual persisted access token, current key/USER/client authority and bounded
+root/parent chain, repeating the native fences before returning a typed owner,
+key actor, caller and lineage. No session/consent substitution is made; the
+ordinary human and organization constructors remain separate. Legacy and JWT
+resource verification are not selected by this constructor.
+
+Zero `policy.Cache` performs strict reads. Explicit bounded reuse follows the
+same `ResourceCachePolicy` above, with a separate verifier-owned namespace.
+Copies and hits cannot move the earliest original native observation cutoff or
+token/key expiry. Missing/expired evidence requires a bounded native refresh;
+root/parent revocation or USER blocking denies, and outages never use stale
+authority. The constructor adds no history, worker or bootstrap effect.
+
 Modern remains the default. Set root `APIKeyExchangePolicy.LegacySHA256` only
 with the exact native verify-only legacy configuration; mismatched policy/source
 algorithms fail construction. Parse selected historical forms through the

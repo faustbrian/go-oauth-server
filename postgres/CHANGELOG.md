@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Compose modern USER-key opaque-resource verification through the existing
+  native key/current-owner/client and persisted lineage readers. Repeat primary
+  fences, preserve original observation deadlines and deny withdrawn or expired
+  roots/parents/owners without session substitution or new schema.
+
 - Adopt optional bounded warm decisions for modern organization access in the
   existing PostgreSQL resource verifier. Strict verification remains the
   default; expired decisions must recheck actual root and parent withdrawal.

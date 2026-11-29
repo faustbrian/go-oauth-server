@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add a separate modern USER API-key opaque-resource verifier and typed
+  principal preserving USER owner, key actor, Basic caller and exact root/parent
+  lineage. Strict native reads or explicit bounded cache reuse retain the
+  original scope and authority cutoff without fabricating human sessions.
+
 - Enable optional bounded positive reuse of modern organization opaque-access
   decisions, retaining exact typed owner, key actor, calling client, lineage,
   scope and original validity. Strict native verification stays the default.

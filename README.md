@@ -32,6 +32,13 @@ access while keeping organization owner, API-key actor and Basic caller distinct
 Creator removal does not revoke integration authority; current root/parent/owner
 withdrawal does. Existing USER configuration/principal shapes stay unchanged.
 
+`UserAPIKeyResourceVerifier` separately admits actual opaque access exchanged
+from modern USER-owned keys, including bounded access descendants. Its typed
+principal keeps the USER owner, API-key actor and Basic client distinct; it
+does not turn a key into a human session. Use the matching native constructor
+with existing modern USER exchange configuration. Strict reads are the default;
+explicit `ResourceCachePolicy` reuse retains the original earliest cutoff.
+
 The optional [restricted workload exchange profile](docs/workload-exchange.md)
 uses the standard RFC 8693 grant at `Service.Token`. It is distinct from private
 session exchange and does not enable customer, API-key or organization delegation.
@@ -102,6 +109,11 @@ replacement authentication engine.
   Its opaque result's `RequireScope` checks the demanded OAuth scope and original
   deadline before a selected resource read; it is not business authorization or
   an RFC7662 `Active` wrapper. Use the matching native `NewResourceVerifier`.
+- `UserAPIKeyResourceVerifier.Verify` admits opaque modern USER-key access with
+  distinct tagged owner, API-key actor, caller and exact root/parent lineage.
+  `RequireScope` retains one selected scope and original freshness; it is not
+  human authentication or application business authorization. Session,
+  organization, legacy and JWT profiles remain separate.
 - `OrganizationResourceVerifier.Verify` separately admits opaque modern-key
   organization access under exact trusted tenant/organization/client/resource
   bindings. Its typed read-only principal retains the original scope/freshness;

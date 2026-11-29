@@ -39,10 +39,11 @@ func (l UserAPIKeyResourceLineage) valid(actor apikey.KeyID) bool {
 }
 
 // UserAPIKeyResourceAccessProjection is trusted native-reader output for one
-// opaque modern USER-key access token, never a session or bearer assertion.
+// opaque USER-key access token, never a session or bearer assertion.
 // Owner, APIKeyActor and ClientID identify different authorities. ReadStartedAt
 // precedes all contributing reads; ValidUntil retains their earliest original
-// deadline, at most twenty seconds and bounded by token/key expiry.
+// deadline, at most twenty seconds and bounded by token/key expiry. Absent
+// CredentialExpiresAt is accepted only by the explicit trusted legacy profile.
 type UserAPIKeyResourceAccessProjection struct {
 	Issuer                                                         Issuer
 	Environment                                                    string
@@ -76,14 +77,16 @@ type UserAPIKeyResourceAccessReader interface {
 	ReadUserAPIKeyResourceAccess(context.Context, string) (UserAPIKeyResourceAccessProjection, error)
 }
 
-// UserAPIKeyResourceVerifier selects modern opaque USER-key delegation only.
+// UserAPIKeyResourceVerifier selects opaque USER-key delegation. The default
+// constructor requires modern source expiry; legacy selection is separate.
 // Immutable policy, reader and clock are borrowed for concurrent bounded calls.
 // It owns no pool or worker. Cache zero means fresh native reads; explicit
 // reuse keeps exact token/scope decisions only until their original cutoff.
 type UserAPIKeyResourceVerifier struct {
-	config ResourceVerificationConfig
-	reader UserAPIKeyResourceAccessReader
-	cache  *resourceDecisionCache[UserAPIKeyResourcePrincipal]
+	config              ResourceVerificationConfig
+	reader              UserAPIKeyResourceAccessReader
+	cache               *resourceDecisionCache[UserAPIKeyResourcePrincipal]
+	allowLegacyNoExpiry bool
 }
 
 func (*UserAPIKeyResourceVerifier) Format(f fmt.State, _ rune) {
@@ -103,6 +106,22 @@ func NewUserAPIKeyResourceVerifier(c ResourceVerificationConfig, r UserAPIKeyRes
 		return nil, err
 	}
 	return &UserAPIKeyResourceVerifier{config: owned, reader: r, cache: cache}, nil
+}
+
+// NewLegacyUserAPIKeyResourceVerifier separately selects a trusted native
+// verify-only legacy USER-key reader. Unlike the modern default, an originally
+// absent credential expiry stays absent; finite token expiry and the earliest
+// original twenty-second evidence cutoff remain mandatory. The reader must
+// establish the actual selected legacy configuration, not infer it from token
+// text or missing expiry. Applications normally use the native constructor.
+// Borrowed ownership, concurrency and errors match NewUserAPIKeyResourceVerifier.
+func NewLegacyUserAPIKeyResourceVerifier(c ResourceVerificationConfig, r UserAPIKeyResourceAccessReader) (*UserAPIKeyResourceVerifier, error) {
+	v, err := NewUserAPIKeyResourceVerifier(c, r)
+	if err != nil {
+		return nil, err
+	}
+	v.allowLegacyNoExpiry = true
+	return v, nil
 }
 
 // UserAPIKeyResourcePrincipal is an opaque result of completed key-derived
@@ -248,12 +267,15 @@ func (v *UserAPIKeyResourceVerifier) Verify(ctx context.Context, r ResourceVerif
 	ownerMatches := p.Owner.Validate() == nil && owner.Kind == apikey.OwnerUser && owner.TenantID == c.TenantID
 	contextMatches := p.Issuer == c.Issuer && p.Environment == c.Environment && p.TenantID == c.TenantID && p.ClientID == c.ClientID && p.ClientVersion == c.ClientVersion && p.Resource == c.Resource
 	windowValid := !p.ReadStartedAt.IsZero() && !p.ReadStartedAt.After(now) && !now.Before(start) && p.ValidUntil.After(p.ReadStartedAt) && !p.ValidUntil.After(p.ReadStartedAt.Add(20*time.Second))
-	if err != nil || !slices.Equal(scopes, p.Scopes) || p.Kind != TokenAccess || !ownerMatches || !contextMatches || !p.Lineage.valid(p.APIKeyActor) || !windowValid || p.TokenExpiresAt.IsZero() || p.TokenExpiresAt.Year() > 9999 || p.CredentialExpiresAt.IsZero() || p.CredentialExpiresAt.Year() > 9999 {
+	credentialExpiryValid := !p.CredentialExpiresAt.IsZero() || v.allowLegacyNoExpiry
+	if err != nil || !slices.Equal(scopes, p.Scopes) || p.Kind != TokenAccess || !ownerMatches || !contextMatches || !p.Lineage.valid(p.APIKeyActor) || !windowValid || p.TokenExpiresAt.IsZero() || p.TokenExpiresAt.Year() > 9999 || !credentialExpiryValid || p.CredentialExpiresAt.Year() > 9999 {
 		return out, ErrUnavailable
 	}
 	until := p.ValidUntil
 	for _, deadline := range []time.Time{start.Add(20 * time.Second), p.TokenExpiresAt, p.CredentialExpiresAt} {
-		if deadline.Before(until) {
+		// shared-issuer-v1 preserves absent imported legacy expiry without
+		// replacing the finite OAuth/evidence deadlines with invented metadata.
+		if !deadline.IsZero() && deadline.Before(until) {
 			until = deadline
 		}
 	}

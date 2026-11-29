@@ -67,7 +67,7 @@ func TestUserAPIKeyResourceRejectsForeignMalformedAndRenewedProjection(t *testin
 	now := time.Now().UTC()
 	c, initial := userAPIKeyResourceProjection(&now)
 	c.Cache = oauth.ResourceCachePolicy{}
-	for _, mode := range []string{"organization", "tenant", "owner-tenant", "client", "version", "resource", "issuer", "environment", "actor", "root", "root-version", "parent-version", "cycle", "parent-kind", "depth", "refresh", "future", "renewed", "token-expired", "key-expired", "missing-scope", "unsorted-scopes"} {
+	for _, mode := range []string{"organization", "tenant", "owner-tenant", "client", "version", "resource", "issuer", "environment", "actor", "root", "root-version", "parent-version", "cycle", "parent-kind", "depth", "refresh", "future", "renewed", "token-expired", "key-expired", "key-no-expiry", "missing-scope", "unsorted-scopes"} {
 		t.Run(mode, func(t *testing.T) {
 			p := initial
 			switch mode {
@@ -111,6 +111,8 @@ func TestUserAPIKeyResourceRejectsForeignMalformedAndRenewedProjection(t *testin
 				p.TokenExpiresAt = now
 			case "key-expired":
 				p.CredentialExpiresAt = now
+			case "key-no-expiry":
+				p.CredentialExpiresAt = time.Time{}
 			case "missing-scope":
 				p.Scopes = []string{"identity:write"}
 			case "unsorted-scopes":
@@ -125,6 +127,42 @@ func TestUserAPIKeyResourceRejectsForeignMalformedAndRenewedProjection(t *testin
 				t.Fatal("foreign, malformed or renewed authority exposed a USER-key principal", err)
 			}
 		})
+	}
+}
+
+func TestLegacyUserAPIKeyResourceExplicitNoExpiryRetainsOriginalDeadline(t *testing.T) {
+	now := time.Now().UTC()
+	c, projection := userAPIKeyResourceProjection(&now)
+	projection.CredentialExpiresAt = time.Time{}
+	projection.ReadStartedAt = now.Add(-5 * time.Second)
+	projection.ValidUntil = projection.ReadStartedAt.Add(19 * time.Second)
+	reads := 0
+	verifier, err := oauth.NewLegacyUserAPIKeyResourceVerifier(c, userAPIKeyResourceReader(func(context.Context, string) (oauth.UserAPIKeyResourceAccessProjection, error) {
+		reads++
+		if reads > 1 {
+			return oauth.UserAPIKeyResourceAccessProjection{}, oauth.ErrUnavailable
+		}
+		return projection, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := oauth.ResourceVerifyRequest{AccessToken: "borrowed-legacy-key-access", Scope: "identity:read"}
+	cold, err := verifier.Verify(t.Context(), request)
+	if err != nil || cold.Owner() != projection.Owner || cold.APIKeyActor() != projection.APIKeyActor || cold.ClientID() != c.ClientID || cold.Lineage() != projection.Lineage || cold.ReadStartedAt() != projection.ReadStartedAt || cold.ValidUntil() != projection.ValidUntil || cold.RequireScope(request.Scope) != nil || cold.RequireScope("identity:write") == nil {
+		t.Fatal("explicit legacy authority invented an expiry or changed owner/key/caller/lineage", err)
+	}
+	now = now.Add(time.Second)
+	warm, err := verifier.Verify(t.Context(), request)
+	if err != nil || reads != 1 || warm.ValidUntil() != cold.ValidUntil() || warm.ReadStartedAt() != cold.ReadStartedAt() || warm.RequireScope(request.Scope) != nil {
+		t.Fatal("legacy cache renewed original source evidence", err)
+	}
+	now = cold.ValidUntil()
+	if warm.RequireScope(request.Scope) == nil || cold.RequireScope(request.Scope) == nil {
+		t.Fatal("legacy principal copies outlived their original evidence")
+	}
+	if out, err := verifier.Verify(t.Context(), request); !errors.Is(err, oauth.ErrUnavailable) || out.Owner() != (apikey.Owner{}) || out.APIKeyActor() != "" || out.RequireScope(request.Scope) == nil {
+		t.Fatal("expired legacy decision used stale fallback during authority outage", err)
 	}
 }
 

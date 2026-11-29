@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add separately named legacy USER-key resource verification through the same
+  opaque principal and bounded authority/cache path. Preserve imported absent
+  expiry without inventing metadata or removing finite token/evidence deadlines;
+  the modern constructor still rejects absent source expiry.
+
 - Add a separate modern USER API-key opaque-resource verifier and typed
   principal preserving USER owner, key actor, Basic caller and exact root/parent
   lineage. Strict native reads or explicit bounded cache reuse retain the

@@ -16,7 +16,7 @@ credential/scope decisions require no central lookup, retain the earliest
 original twenty-second evidence deadline and all token/credential expiry clips,
 and never authorize issuance or lineage changes. Expired evidence refreshes
 synchronously or denies, including during an outage. No invalidation service,
-JWT, workload or legacy projection cache is selected.
+JWT or workload projection cache is selected.
 
 The separate [USER API-key exchange profile](docs/api-key-exchange.md)
 lets a configured owning Basic client obtain narrower opaque access from an
@@ -38,6 +38,12 @@ principal keeps the USER owner, API-key actor and Basic client distinct; it
 does not turn a key into a human session. Use the matching native constructor
 with existing modern USER exchange configuration. Strict reads are the default;
 explicit `ResourceCachePolicy` reuse retains the original earliest cutoff.
+`NewLegacyUserAPIKeyResourceVerifier` separately selects the existing verify-only
+legacy USER source, including imported keys with genuinely absent expiry. It
+uses the same native token/current-owner/lineage checks and typed principal;
+neither finite OAuth expiry nor the original evidence deadline is removed.
+The modern constructor never selects legacy verification or accepts missing
+credential expiry. No algorithm fallback or new-key legacy issuance is enabled.
 
 The optional [restricted workload exchange profile](docs/workload-exchange.md)
 uses the standard RFC 8693 grant at `Service.Token`. It is distinct from private
@@ -109,11 +115,12 @@ replacement authentication engine.
   Its opaque result's `RequireScope` checks the demanded OAuth scope and original
   deadline before a selected resource read; it is not business authorization or
   an RFC7662 `Active` wrapper. Use the matching native `NewResourceVerifier`.
-- `UserAPIKeyResourceVerifier.Verify` admits opaque modern USER-key access with
+- `UserAPIKeyResourceVerifier.Verify` admits opaque USER-key access with
   distinct tagged owner, API-key actor, caller and exact root/parent lineage.
   `RequireScope` retains one selected scope and original freshness; it is not
   human authentication or application business authorization. Session,
-  organization, legacy and JWT profiles remain separate.
+  organization and JWT profiles remain separate; imported legacy USER keys
+  require the separately named legacy constructor and matching native source.
 - `OrganizationResourceVerifier.Verify` separately admits opaque modern-key
   organization access under exact trusted tenant/organization/client/resource
   bindings. Its typed read-only principal retains the original scope/freshness;

@@ -683,7 +683,33 @@ func (s *Service) authorizeResult(out AuthorizeResult, input AuthorizationReques
 // possession/PKCE/current-authority/one-use effects. No browser session, arbitrary
 // tenant selector, actor override or private exchange is inferred. A workload
 // grant requires explicit immutable startup policy and confidential Basic custody.
-func (s *Service) Token(ctx context.Context, request TokenRequest) (out TokenResult, err error) {
+func (s *Service) Token(ctx context.Context, request TokenRequest) (TokenResult, error) {
+	return s.token(ctx, request, configuredTokenGrants)
+}
+
+// WorkloadExchangeEnabled reports whether this service explicitly configured
+// workload exchange. It performs no authentication or authority read. A true
+// result is suitable for transport selection, not issuance or readiness proof.
+func (s *Service) WorkloadExchangeEnabled() bool {
+	return s != nil && s.config.WorkloadExchange != nil
+}
+
+// ExchangeWorkloadAccess accepts only the selected workload-access exchange.
+// A mixed issuer's human or API-key clients cannot use this entry point. Client
+// authentication, lineage, rate policy and durable effects use the same owner
+// as Token. No additional lookup, grant or retry path is introduced.
+func (s *Service) ExchangeWorkloadAccess(ctx context.Context, request TokenRequest) (TokenResult, error) {
+	return s.token(ctx, request, workloadExchangeOnly)
+}
+
+type tokenGrantSelection uint8
+
+const (
+	configuredTokenGrants tokenGrantSelection = iota
+	workloadExchangeOnly
+)
+
+func (s *Service) token(ctx context.Context, request TokenRequest, selection tokenGrantSelection) (out TokenResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = TokenResult{Outcome: identity.CommitOutcomeUnknown}, ErrUnavailable
@@ -694,12 +720,18 @@ func (s *Service) Token(ctx context.Context, request TokenRequest) (out TokenRes
 		return out, err
 	}
 	defer stop()
+	if selection == workloadExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.WorkloadExchangeEnabled()) {
+		return out, ErrUnsupportedGrant
+	}
 	client, err := s.currentClient(ctx, request.ClientID)
 	if err != nil && request.ClientAuthentication.Method() != "none" {
 		return out, ErrInvalidClient
 	}
 	if err != nil || !visible(request.Network, 128) {
 		return out, ErrInvalidRequest
+	}
+	if selection == workloadExchangeOnly && client.Workload == nil {
+		return out, ErrUnsupportedGrant
 	}
 	// The OIDC child reads native UserInfo through the original uncomposed
 	// core. Select issuance here instead of registry lookup, before a missing

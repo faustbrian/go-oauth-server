@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose a workload-only access exchange entry point for transports that must
+  exclude human and API-key exchange even when the issuer enables them.
+
 - Add separately named legacy USER-key resource verification through the same
   opaque principal and bounded authority/cache path. Preserve imported absent
   expiry without inventing metadata or removing finite token/evidence deadlines;

@@ -10,6 +10,12 @@ Zero depth defaults to four; explicit depth can only lower it. The read timeout
 and declared clock uncertainty must total no more than ten seconds. No HTTP
 route, default bootstrap or mandatory `Store` method is added.
 
+An opt-in workload-only transport can check `Service.WorkloadExchangeEnabled`
+at construction and invoke `Service.ExchangeWorkloadAccess` for this grant.
+That entry point checks the current client is a workload inside the same token
+admission, even when the issuer also selects human or API-key exchange. The
+configuration check alone says nothing about client authority or readiness.
+
 `ParseTokenFormWithClientAuthentication` accepts the standard
 `urn:ietf:params:oauth:grant-type:token-exchange` with one Basic header,
 `subject_token`, `subject_token_type=urn:ietf:params:oauth:token-type:access_token`,

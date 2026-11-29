@@ -42,6 +42,9 @@ func TestNativeUserAPIKeyResourceIssuedAccess(t *testing.T) {
 	h := apiKeyExchangeFixture(t)
 	key, tokens := userAPIKeyResourceTokens(t, h)
 	policy := resourcePolicy(h.f, h.client)
+	if _, err := oauthpostgres.NewLegacyUserAPIKeyResourceVerifier(h.f.pool, h.f.oauth, h.f.keys, policy); !errors.Is(err, oauth.ErrInvalidRequest) {
+		t.Fatal("explicit legacy constructor adopted a modern source", err)
+	}
 	verifier, err := oauthpostgres.NewUserAPIKeyResourceVerifier(h.f.pool, h.f.oauth, h.f.keys, policy)
 	if err != nil {
 		t.Fatal(err)

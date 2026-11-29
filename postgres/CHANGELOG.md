@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add explicit verify-only legacy USER-key resource composition through the
+  existing native token/current-source/lineage reader. Actual digest-only
+  imports and narrowed descendants retain original identity and absent expiry;
+  current revocation and bounded fail-closed cache behavior are preserved.
+  Modern defaults, issuance, SQL and history remain unchanged.
+
 - Compose modern USER-key opaque-resource verification through the existing
   native key/current-owner/client and persisted lineage readers. Repeat primary
   fences, preserve original observation deadlines and deny withdrawn or expired

@@ -83,10 +83,22 @@ key actor, caller and lineage. No session/consent substitution is made; the
 ordinary human and organization constructors remain separate. Legacy and JWT
 resource verification are not selected by this constructor.
 
+Use the separate `NewLegacyUserAPIKeyResourceVerifier(pool, config, keys, policy)`
+with the explicitly selected legacy exchange configuration below for opaque
+access derived from imported bare SHA-256 USER keys. Root policy and the actual
+native verify-only source must agree; a modern source is rejected rather than
+used as a fallback. The same current key/USER/Basic caller and bounded lineage
+reader is reused. An originally absent source expiry remains absent only when
+its owning legacy configuration permits it; actual finite OAuth expiry and
+the earliest original twenty-second evidence deadline still bound authority.
+The modern constructor continues rejecting legacy selection and missing
+credential expiry.
+
 Zero `policy.Cache` performs strict reads. Explicit bounded reuse follows the
 same `ResourceCachePolicy` above, with a separate verifier-owned namespace.
 Copies and hits cannot move the earliest original native observation cutoff or
-token/key expiry. Missing/expired evidence requires a bounded native refresh;
+token/key expiry, including explicit legacy selection with no credential expiry.
+Missing/expired evidence requires a bounded native refresh;
 root/parent revocation or USER blocking denies, and outages never use stale
 authority. The constructor adds no history, worker or bootstrap effect.
 

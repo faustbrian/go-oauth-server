@@ -18,8 +18,31 @@ import (
 // concurrent calls. policy.Cache opts into bounded process-local reuse; zero
 // performs strict native reads. No worker, migration or authority is installed.
 func NewUserAPIKeyResourceVerifier(pool *database.Pool, c Config, keys *keyring.Provider, policy oauth.ResourceVerificationConfig) (*oauth.UserAPIKeyResourceVerifier, error) {
+	if c.Protocol.APIKeyExchange == nil || c.Protocol.APIKeyExchange.LegacySHA256 {
+		return nil, oauth.ErrInvalidRequest
+	}
+	return newUserAPIKeyResourceVerifier(pool, c, keys, policy)
+}
+
+// NewLegacyUserAPIKeyResourceVerifier separately selects actual opaque access
+// derived from the explicitly configured verify-only legacy USER-key source.
+// Root APIKeyExchangePolicy.LegacySHA256 and the native source must agree;
+// neither request text nor absent expiry selects or falls back to this profile.
+// Original absent credential expiry is preserved only when its source permits
+// it. Finite OAuth expiry, current root/parent/USER/client checks and the earliest
+// original twenty-second evidence cutoff remain mandatory, including cache hits.
+// Borrowed ownership, bootstrap obligations and errors match the modern native
+// constructor. No issuance, schema, session, organization or JWT profile is added.
+func NewLegacyUserAPIKeyResourceVerifier(pool *database.Pool, c Config, keys *keyring.Provider, policy oauth.ResourceVerificationConfig) (*oauth.UserAPIKeyResourceVerifier, error) {
+	if c.Protocol.APIKeyExchange == nil || !c.Protocol.APIKeyExchange.LegacySHA256 {
+		return nil, oauth.ErrInvalidRequest
+	}
+	return newUserAPIKeyResourceVerifier(pool, c, keys, policy)
+}
+
+func newUserAPIKeyResourceVerifier(pool *database.Pool, c Config, keys *keyring.Provider, policy oauth.ResourceVerificationConfig) (*oauth.UserAPIKeyResourceVerifier, error) {
 	policy, err := policy.Validated()
-	if err != nil || c.APIKeyExchange == nil || c.Protocol.APIKeyExchange == nil || c.Protocol.APIKeyExchange.LegacySHA256 {
+	if err != nil || c.APIKeyExchange == nil {
 		return nil, oauth.ErrInvalidRequest
 	}
 	s, err := NewStore(pool, c, keys)
@@ -36,7 +59,11 @@ func NewUserAPIKeyResourceVerifier(pool *database.Pool, c Config, keys *keyring.
 	if !s.apiKeyExchangeSelected(client) || policy.TenantID != s.config.APIKeyExchange.TenantID || client.Version != policy.ClientVersion || policy.Issuer != s.config.Protocol.Issuer || policy.Environment != s.config.Protocol.Environment || policy.Resource != client.Resource || !scopeSubset(policy.Scopes.Scopes(), client.Scopes) {
 		return nil, oauth.ErrInvalidRequest
 	}
-	return oauth.NewUserAPIKeyResourceVerifier(policy, &userAPIKeyResourceReader{store: s, policy: policy, client: client})
+	reader := &userAPIKeyResourceReader{store: s, policy: policy, client: client}
+	if s.config.Protocol.APIKeyExchange.LegacySHA256 {
+		return oauth.NewLegacyUserAPIKeyResourceVerifier(policy, reader)
+	}
+	return oauth.NewUserAPIKeyResourceVerifier(policy, reader)
 }
 
 type userAPIKeyResourceReader struct {

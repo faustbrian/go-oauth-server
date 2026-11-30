@@ -102,8 +102,7 @@ func (d *DeviceStore) bounded(ctx context.Context) (context.Context, context.Can
 	return d.core.bounded(ctx)
 }
 func (d *DeviceStore) digest(key oauth.TokenDigestKey, wire, client string, user bool) (oauth.TokenDigest, error) {
-	p := d.config.Policy
-	return oauth.DeviceLookupDigest(key, oauth.DeviceDigestScope{Issuer: d.core.config.Protocol.Issuer, Environment: d.core.config.Protocol.Environment, TenantID: p.TenantID, VerificationURI: p.VerificationURI, TokenEndpoint: p.TokenEndpoint, ClientID: client, UserCode: user}, wire)
+	return d.participant().digest(key, wire, client, user)
 }
 func (d *DeviceStore) admitRate(ctx context.Context, network string, poll bool) error {
 	if !boundedText(network, 128) {
@@ -306,43 +305,7 @@ func (d *DeviceStore) issue(ctx context.Context, e oauth.DeviceExecution) (oauth
 		return oauth.DeviceResult{}, publicError(ctx, err, oauth.ErrAccessDenied)
 	}
 	r := deviceRecord{ID: string(id), Tenant: d.config.Policy.TenantID, ClientID: c.ID, LookupVersion: d.active.Version(), DeviceDigest: digest.Sum, UserDigest: user.Sum, State: "pending", Version: 1, LastCommand: id, CreatedAt: now, ExpiresAt: now.Add(d.config.Policy.TTL), NextPollAt: now.Add(d.config.Policy.PollInterval), Interval: d.config.Policy.PollInterval, Details: deviceDetails{Policy: d.config.Policy, Issuer: d.core.config.Protocol.Issuer.String(), Environment: d.core.config.Protocol.Environment, Resource: c.Resource, ClientVersion: c.Version, ClientFingerprint: clientFingerprint(c), Scopes: selected, GlobalAuthorityID: directory.Query.GlobalAuthorityID, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion}}
-	p := d.newPhase(c, deviceMutation{Action: e.Action, After: r}, id, e.Network)
-	p.input.ClientAuthentication = proof
-	p.deviceCodes = &devicePreparation{Wire: wire, UserCode: e.GeneratedUserCode}
-	result, err := p.execute(ctx)
-	out := oauth.DeviceResult{Completion: oauth.Completion{Outcome: result.Outcome, CommandID: id, Replayed: !p.applied}}
-	if err != nil {
-		return out, publicError(ctx, err, oauth.ErrAccessDenied)
-	}
-	if err := d.core.finishClientAuthentication(ctx, c, proof, p.input.ClientAuthentication); err != nil {
-		return out, err
-	}
-	if result.Outcome == identity.CommitOutcomeCommitted && p.applied {
-		if p.output.DeviceCodes == nil || !d.core.now().Before(r.ExpiresAt) {
-			return out, oauth.ErrUnavailable
-		}
-		out.DeviceCode, _ = oauth.ParseToken(p.output.DeviceCodes.Wire)
-		out.UserCode = p.output.DeviceCodes.UserCode
-		out.ExpiresAt = r.ExpiresAt
-		out.Interval = r.Interval
-	}
-	return out, nil
-}
-
-func (d *DeviceStore) newPhase(c oauth.Client, m deviceMutation, id identity.CommandID, network string) *phase {
-	r := m.Before
-	if m.Action == oauth.DeviceIssue {
-		r = m.After
-	}
-	g := grantRecord{ID: r.ID, Tenant: r.Tenant, ClientID: c.ID, ClientVersion: c.Version, ClientFingerprint: clientFingerprint(c), Resource: r.Details.Resource, Scopes: slices.Clone(r.Details.Scopes), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt}
-	if r.Details.Grant != nil {
-		g = *r.Details.Grant
-		g.Source = slices.Clone(g.Source)
-		g.Scopes = slices.Clone(g.Scopes)
-	}
-	p := &phase{store: d.core, client: c, device: d, input: phaseInput{Schema: 1, Configuration: d.core.identity, Transition: deviceTransition(m.Action), Grant: g, Scopes: slices.Clone(r.Details.Scopes), CreatedAt: d.core.now(), Intent: d.core.intent("device-command-v1", deviceOperationFor(m.Action), string(id), r.ID, network), Network: network, Device: &m}}
-	p.bind(id, deviceOperationFor(m.Action), r.ID)
-	return p
+	return d.core.executeDeviceInvocation(ctx, deviceInvocation{client: c, mutation: deviceMutation{Action: e.Action, After: r}, command: id, network: e.Network, authentication: proof, codes: &devicePreparation{Wire: wire, UserCode: e.GeneratedUserCode}}, d.participant())
 }
 func deviceTransition(a oauth.DeviceAction) transition {
 	switch a {
@@ -388,40 +351,9 @@ func (d *DeviceStore) decide(ctx context.Context, e oauth.DeviceExecution) (oaut
 	after.LastCommand = id
 	after.State = "denied"
 	m := deviceMutation{Action: e.Action, Before: r, After: after, Condition: oauth.DeviceDenied}
-	p := d.newPhase(c, m, id, e.Network)
-	p.browser = e.Session.Request.Session
-	p.observation = e.Session.Session
-	p.csrf = e.CSRF
-	p.input.ObservationUntil = e.Session.Session.ValidUntil()
-	b, _ := observed.Session.Bindings()
-	source, err := sessionpg.OriginalSessionFields(observed.Session)
+	out, err := d.core.executeDeviceInvocation(ctx, deviceInvocation{client: c, mutation: m, command: id, network: e.Network, review: &deviceInvocationReview{projection: e.Session, observed: observed, csrf: e.CSRF}}, d.participant())
 	if err != nil {
-		return oauth.DeviceResult{}, oauth.ErrAccessDenied
-	}
-	p.input.Grant.User = b.UserID
-	p.input.Grant.Source = source
-	if e.Action == oauth.DeviceApprove {
-		p.input.Grant.Version = 1
-		p.input.Grant.CreatedAt = p.input.CreatedAt
-		p.input.Grant.ExpiresAt = p.input.CreatedAt.Add(d.core.config.Protocol.RefreshTTL)
-		consent, err := d.core.prepareConsent(ctx, p.input.Grant)
-		if err != nil {
-			return oauth.DeviceResult{}, err
-		}
-		p.input.Consent = consent
-		g := p.input.Grant
-		g.Version = 2
-		g.ConsentID = consent.ID
-		g.ConsentGeneration = consent.Generation
-		p.input.Device.After.State = "approved"
-		p.input.Device.After.Details.Grant = &g
-		p.input.Device.Condition = ""
-	}
-	p.bind(id, deviceOperationFor(e.Action), r.ID)
-	result, err := p.execute(ctx)
-	out := oauth.DeviceResult{Completion: oauth.Completion{Outcome: result.Outcome, CommandID: id, Replayed: !p.applied}, Condition: p.input.Device.Condition}
-	if err != nil {
-		return out, publicError(ctx, err, oauth.ErrAccessDenied)
+		return out, err
 	}
 	if _, err := d.observeReview(ctx, e.Session, e.CSRF, e.Origin, true); err != nil {
 		return oauth.DeviceResult{Completion: out.Completion}, err
@@ -492,20 +424,7 @@ func (d *DeviceStore) poll(ctx context.Context, e oauth.DeviceExecution) (oauth.
 	default:
 		after.NextPollAt = now.Add(r.Interval)
 	}
-	p := d.newPhase(c, deviceMutation{Action: e.Action, Before: r, After: after, Condition: condition}, id, e.Network)
-	p.input.ClientAuthentication = proof
-	result, err := p.execute(ctx)
-	out := oauth.DeviceResult{Completion: oauth.Completion{Outcome: result.Outcome, CommandID: id, Replayed: !p.applied}, Condition: condition, Interval: after.Interval}
-	if err != nil {
-		return out, publicError(ctx, err, oauth.ErrAccessDenied)
-	}
-	if err := d.core.finishClientAuthentication(ctx, c, proof, p.input.ClientAuthentication); err != nil {
-		return oauth.DeviceResult{Completion: out.Completion}, err
-	}
-	if condition == oauth.DeviceSucceeded && p.applied && result.Outcome == identity.CommitOutcomeCommitted {
-		out.Tokens = oauth.TokenResult{Outcome: result.Outcome, CommandID: id, AccessToken: p.generatedToken(oauth.TokenAccess), RefreshToken: p.generatedToken(oauth.TokenRefresh), ExpiresAt: p.generatedExpiry(oauth.TokenAccess), Resource: c.Resource, Scopes: slices.Clone(r.Details.Scopes)}
-	}
-	return out, nil
+	return d.core.executeDeviceInvocation(ctx, deviceInvocation{client: c, mutation: deviceMutation{Action: e.Action, Before: r, After: after, Condition: condition}, command: id, network: e.Network, authentication: proof}, d.participant())
 }
 
 // InspectDevice returns only a safe bounded prompt after shared abuse admission
@@ -643,27 +562,7 @@ func (d *DeviceStore) RecoverDevice(ctx context.Context, e oauth.DeviceRecovery)
 	if err != nil {
 		return out, publicError(ctx, err, oauth.ErrAccessDenied)
 	}
-	p := d.newPhase(c, deviceMutation{Before: r, After: r}, e.CommandID, "")
-	p.input.Binding.OperationID = e.OperationID
-	p.input.Binding.SchemaID = deviceOperation(e.OperationID).SchemaID
-	if e.OperationID == "identity.oauth-server.device-authorize" || e.OperationID == "identity.oauth-server.device-token" {
-		p.input.Binding.UserID = ""
-		p.input.Binding.AnonymousFlowID = r.ID
-		p.input.Binding.ActorID = identity.ActorID(c.ID)
-		p.input.Binding.ActorKind = authorization.SubjectServiceAccount
-	} else {
-		b, _ := observed.Session.Bindings()
-		p.input.Binding.UserID = b.UserID
-		p.input.Binding.ActorID = identity.ActorID(b.UserID)
-		p.input.Binding.ActorKind = authorization.SubjectUser
-		p.input.Binding.AnonymousFlowID = ""
-	}
-	if err := d.core.coordinator(p); err != nil {
-		return out, err
-	}
-	result, err := p.coordinator.RecoverFeatureCommand(ctx, p.query(), p.caller())
-	out = oauth.Completion{Outcome: result.Outcome, CommandID: e.CommandID, Replayed: true}
-	return out, publicError(ctx, err, oauth.ErrAccessDenied)
+	return d.core.recoverDeviceInvocation(ctx, deviceRecoveryInvocation{client: c, record: r, command: e.CommandID, operation: e.OperationID, observed: observed}, d.participant())
 }
 
 func (p *phase) deviceBinding() {
@@ -717,7 +616,7 @@ func (p *phase) deviceAuditAction() string {
 
 func (p *phase) checkDevice(ctx context.Context, w kernel.Work, final bool) error {
 	m := p.input.Device
-	if p.device == nil || m == nil || p.device.config.Policy != m.After.Details.Policy || p.input.Configuration != p.store.identity || !p.client.DeviceAuthorization || p.client.Workload != nil || p.client.SubjectRegistration != nil {
+	if p.device == nil || m == nil || p.device.policy != m.After.Details.Policy || p.input.Configuration != p.store.identity || !p.client.DeviceAuthorization || p.client.Workload != nil || p.client.SubjectRegistration != nil {
 		return identity.ForbiddenError{}
 	}
 	if p.input.Grant.ClientFingerprint != clientFingerprint(p.client) || p.input.Grant.ClientVersion != p.client.Version {
@@ -913,16 +812,16 @@ func (p *phase) checkDeviceCodeUniqueness(ctx context.Context, w kernel.Work) er
 	if codes == nil {
 		codes = p.output.DeviceCodes
 	}
-	if codes == nil || p.device == nil || len(p.device.config.LookupKeys) < 1 || len(p.device.config.LookupKeys) > 4 {
+	if codes == nil || p.device == nil || len(p.device.lookupKeys) < 1 || len(p.device.lookupKeys) > 4 {
 		return identity.ForbiddenError{}
 	}
 	type lookup struct {
 		version      uint32
 		user, device [32]byte
 	}
-	lookups := make([]lookup, 0, len(p.device.config.LookupKeys))
-	locks := make([]int64, 0, 2*len(p.device.config.LookupKeys))
-	for _, key := range p.device.config.LookupKeys {
+	lookups := make([]lookup, 0, len(p.device.lookupKeys))
+	locks := make([]int64, 0, 2*len(p.device.lookupKeys))
+	for _, key := range p.device.lookupKeys {
 		user, err := p.device.digest(key, codes.UserCode, "", true)
 		device, deviceErr := p.device.digest(key, codes.Wire, p.client.ID, false)
 		if err != nil || deviceErr != nil {

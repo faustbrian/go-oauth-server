@@ -140,3 +140,7 @@ func (d *DeviceStore) DevicePolicy() oauth.DevicePolicy {
 	}
 	return d.config.Policy
 }
+
+func (d *DeviceStore) participant() *deviceParticipant {
+	return &deviceParticipant{policy: d.config.Policy, lookupKeys: d.config.LookupKeys, issuer: d.core.config.Protocol.Issuer, environment: d.core.config.Protocol.Environment}
+}

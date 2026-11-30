@@ -77,7 +77,7 @@ type phase struct {
 	observedHistory   bool
 	metadataRecovery  bool
 	oidc              func(context.Context, oauth.OIDCClaimsInput) (oauth.OIDCClaimsProjection, error)
-	device            *DeviceStore
+	device            *deviceParticipant
 	deviceCodes       *devicePreparation
 	apiKeyObservation *apiKeyCurrentAuthority
 }
@@ -1322,7 +1322,7 @@ func (p *phase) restore(ctx context.Context, generation uint64, wire []byte, ini
 			return oauth.ErrUnavailable
 		}
 		matched := false
-		for _, key := range p.device.config.LookupKeys {
+		for _, key := range p.device.lookupKeys {
 			device, err := p.device.digest(key, out.DeviceCodes.Wire, p.client.ID, false)
 			user, userErr := p.device.digest(key, out.DeviceCodes.UserCode, "", true)
 			r := out.Input.Device.After

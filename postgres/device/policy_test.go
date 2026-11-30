@@ -1,4 +1,4 @@
-package oauthpostgres
+package devicepostgres
 
 import (
 	"strings"
@@ -6,6 +6,7 @@ import (
 	"time"
 
 	oauth "github.com/faustbrian/go-oauth-server"
+	postgres "github.com/faustbrian/go-oauth-server/postgres"
 )
 
 func TestNativeDeviceConfigMustFitCompleteVerificationURI(t *testing.T) {
@@ -22,13 +23,13 @@ func TestNativeDeviceConfigMustFitCompleteVerificationURI(t *testing.T) {
 
 func TestDevicePermissionChangesNativeClientAuthorityFingerprint(t *testing.T) {
 	client := oauth.Client{ID: "screen", AuthenticationMethod: "none", Public: true, Version: 1, Resource: "https://resource.example", Redirects: []string{"https://screen.example/callback"}, Scopes: []string{"identity:read"}}
-	before := clientFingerprint(client)
+	before := postgres.DeviceClientFingerprint(client)
 	client.DeviceAuthorization = true
-	if clientFingerprint(client) == before {
+	if postgres.DeviceClientFingerprint(client) == before {
 		t.Fatal("native client authority fingerprint ignores explicit device grant permission")
 	}
 	client.DeviceAuthorization = false
-	if clientFingerprint(client) != before {
+	if postgres.DeviceClientFingerprint(client) != before {
 		t.Fatal("absent device selection changed legacy authority fingerprint")
 	}
 }

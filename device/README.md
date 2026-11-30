@@ -8,10 +8,11 @@ Base OAuth construction does not require this module or device migrations.
 ## Quick start
 
 Given an already constructed core service and native store, select the optional
-native owner before constructing the child:
+native owner before constructing the child. Import the native adapter as
+`devicepostgres "github.com/faustbrian/go-oauth-server/postgres/device"`:
 
 ```go
-native, err := store.DeviceStore(oauthpostgres.DeviceConfig{
+native, err := devicepostgres.NewStore(store, devicepostgres.Config{
     Policy: config, LookupKeys: lookupKeys, ActiveLookupKeyVersion: activeVersion,
 })
 if err != nil {
@@ -39,8 +40,9 @@ redirect possession is never used as device-grant proof.
 Changing a static registration's permission requires a new client version and
 fresh approval; never reuse an earlier version to restore withdrawn authority.
 
-Compose the existing root service, then select the native store's optional
-`DeviceStore(DeviceConfig)` factory and pass it to `device.NewService`.
+Compose the existing root service, then pass the optional native adapter from
+`devicepostgres.NewStore(store, devicepostgres.Config{...})` to
+`device.NewService`.
 The immutable `Config` fixes tenant, same-issuer HTTPS verification,
 authorization and token endpoints, expiry, initial polling interval, complete
 verification-URI byte bound and user-code lookup limit. No proxy or request
@@ -56,11 +58,11 @@ generates new codes. Changing the frozen device policy invalidates existing
 requests rather than silently renewing or reinterpreting them.
 
 Install the existing shared rate-limit migration and append native
-`DeviceMigrationSource` after the ordinary OAuth/consent history before enabling
+`devicepostgres.MigrationSource` after the ordinary OAuth/consent history before enabling
 writers. That original forward history does not support existing workload or
 silent-OIDC artifact histories. For the separately supported populated
 workload/OIDC/exchange history, use the explicit
-[`DeviceCompositionMigrationSource` profile](../postgres/README.md#populated-workloadoidcexchange-coexistence)
+[`devicepostgres.CompositionMigrationSource` profile](../postgres/README.md#populated-workloadoidcexchange-coexistence)
 instead; never edit or replay the old device SQL against that history.
 Stop writers, install the complete selected forward history,
 replace unaware writers, then activate the selected capability. Do not roll

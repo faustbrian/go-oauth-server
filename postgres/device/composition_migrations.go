@@ -1,4 +1,4 @@
-package oauthpostgres
+package devicepostgres
 
 import (
 	"context"
@@ -7,15 +7,18 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	oauthpostgres "github.com/faustbrian/go-oauth-server/postgres"
+	"github.com/faustbrian/go-oauth-server/postgres/internal/schema"
 	"github.com/jackc/pgx/v5"
 )
 
-// DeviceCompositionMigrationSource adds optional device state to the exact
+// CompositionMigrationSource adds optional device state to the exact
 // selected workload/OIDC/exchange history, without rewriting installed SQL.
-// Base must contain, in order, MigrationSource, ConsentMigrationSource,
-// WorkloadMigrationSource, SigningMigrationSource, ConsentExpiryMigrationSource
-// and WorkloadExchangeMigrationSource, with their original versions. Other
-// histories, including an already installed DeviceMigrationSource, are rejected.
+// Base must contain, in order, postgres.MigrationSource,
+// postgres.ConsentMigrationSource, postgres.WorkloadMigrationSource,
+// postgres.SigningMigrationSource, postgres.ConsentExpiryMigrationSource and
+// postgres.WorkloadExchangeMigrationSource, with their original versions. Other
+// histories, including an already installed device MigrationSource, are rejected.
 // Version and Version+1 permanently allocate installation and validation.
 //
 // Stop writers and install BOTH steps before enabling device operations. The
@@ -23,7 +26,7 @@ import (
 // table/index/WAL headroom. Lock acquisition is bounded to 1s and each statement
 // to 5s; timeout rolls back that step. Validation is a separate transaction.
 // Reverting feature selection retains history; no down migration erases grants.
-type DeviceCompositionMigrationSource struct {
+type CompositionMigrationSource struct {
 	Base    migrations.Source
 	Schema  string
 	Version migrations.Version
@@ -31,9 +34,9 @@ type DeviceCompositionMigrationSource struct {
 
 // Load returns independent immutable history without IO, schema adoption or
 // capability activation. Unknown, reordered or modified predecessor SQL denies.
-func (s DeviceCompositionMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+func (s CompositionMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
 	invalid := identity.InvalidInputError{Field: "oauth_device_composition_migration"}
-	if ctx == nil || s.Base == nil || !validSchema(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
+	if ctx == nil || s.Base == nil || !schema.ValidName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
 		return nil, invalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -43,33 +46,40 @@ func (s DeviceCompositionMigrationSource) Load(ctx context.Context) ([]migration
 	if err != nil {
 		return nil, err
 	}
-	predecessors := []struct{ name, sql string }{
-		{"oauth_authorization_code", schemaSQL},
-		{"oauth_own_consent_withdrawal", consentSchemaSQL},
-		{"oauth_configured_workload", workloadSchemaSQL},
-		{"oauth_oidc_public_signing", signingSchemaSQL},
-		{"oauth_explicit_consent_expiry", consentExpirySQL},
-		{"oauth_workload_exchange", workloadExchangeSQL},
-	}
-	if len(history) != len(predecessors) {
+	if len(history) != 6 {
 		return nil, invalid
 	}
-	schema := pgx.Identifier{s.Schema}.Sanitize()
 	for i, prior := range history {
 		if prior.Version() >= s.Version || i > 0 && prior.Version() <= history[i-1].Version() {
 			return nil, invalid
 		}
-		expected, err := migrations.NewMigration(prior.Version(), predecessors[i].name, migrations.TransactionModeDefault, strings.ReplaceAll(predecessors[i].sql, "@schema@", schema), "")
-		if err != nil || prior.Checksum() != expected.Checksum() {
+	}
+	// The base package remains the sole owner of predecessor SQL. Rebuild its
+	// exact selected history at the installed allocations, not fixed versions.
+	base := oauthpostgres.MigrationSource{Schema: s.Schema, Version: history[0].Version()}
+	consent := oauthpostgres.ConsentMigrationSource{Base: base, Schema: s.Schema, Version: history[1].Version()}
+	workload := oauthpostgres.WorkloadMigrationSource{Base: consent, Schema: s.Schema, Version: history[2].Version()}
+	signing := oauthpostgres.SigningMigrationSource{Base: workload, Schema: s.Schema, Version: history[3].Version()}
+	expiry := oauthpostgres.ConsentExpiryMigrationSource{Base: signing, Schema: s.Schema, Version: history[4].Version()}
+	exchange := oauthpostgres.WorkloadExchangeMigrationSource{Base: expiry, Schema: s.Schema, Version: history[5].Version()}
+	// Rebuilding immutable SQL adds no cancellation boundary after Base.Load,
+	// preserving the original migration source's cancellation semantics.
+	expected, err := exchange.Load(context.WithoutCancel(ctx))
+	if err != nil || len(expected) != len(history) {
+		return nil, invalid
+	}
+	for i, prior := range history {
+		if prior.Checksum() != expected[i].Checksum() {
 			return nil, invalid
 		}
 	}
+	namespace := pgx.Identifier{s.Schema}.Sanitize()
 	result := append([]migrations.Migration(nil), history...)
 	for i, suffix := range []struct{ name, sql string }{
 		{"oauth_composed_device", deviceCompositionSQL},
 		{"oauth_composed_device_validation", deviceCompositionValidationSQL},
 	} {
-		next, err := migrations.NewMigration(s.Version+migrations.Version(i), suffix.name, migrations.TransactionModeDefault, strings.ReplaceAll(suffix.sql, "@schema@", schema), "")
+		next, err := migrations.NewMigration(s.Version+migrations.Version(i), suffix.name, migrations.TransactionModeDefault, strings.ReplaceAll(suffix.sql, "@schema@", namespace), "")
 		if err != nil {
 			return nil, err
 		}

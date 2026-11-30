@@ -45,6 +45,7 @@ type deviceParticipant struct {
 	lookupKeys  []oauth.TokenDigestKey
 	issuer      oauth.Issuer
 	environment string
+	storage     deviceStorage
 }
 
 func (d *deviceParticipant) digest(key oauth.TokenDigestKey, wire, client string, user bool) (oauth.TokenDigest, error) {

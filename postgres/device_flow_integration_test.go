@@ -22,6 +22,7 @@ import (
 	oauth "github.com/faustbrian/go-oauth-server"
 	device "github.com/faustbrian/go-oauth-server/device"
 	oauthpostgres "github.com/faustbrian/go-oauth-server/postgres"
+	devicepostgres "github.com/faustbrian/go-oauth-server/postgres/device"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -130,12 +131,12 @@ func (p deviceConsumerPolicy) Decide(ctx context.Context, c authorization.Decisi
 	return p.Service.Decide(ctx, c)
 }
 
-func nativeDeviceFixture(t *testing.T, f *authenticatedPasswordFixture, configure ...func(*oauthpostgres.DeviceConfig)) (*device.Service, *oauth.Service) {
+func nativeDeviceFixture(t *testing.T, f *authenticatedPasswordFixture, configure ...func(*devicepostgres.Config)) (*device.Service, *oauth.Service) {
 	t.Helper()
 	return nativeDeviceFixtureWithHistory(t, f, nil, configure...)
 }
 
-func nativeDeviceFixtureWithHistory(t *testing.T, f *authenticatedPasswordFixture, selected migrations.Source, configure ...func(*oauthpostgres.DeviceConfig)) (*device.Service, *oauth.Service) {
+func nativeDeviceFixtureWithHistory(t *testing.T, f *authenticatedPasswordFixture, selected migrations.Source, configure ...func(*devicepostgres.Config)) (*device.Service, *oauth.Service) {
 	t.Helper()
 	if !f.oauth.ConsentManagement {
 		enableConsentManagement(t, f)
@@ -170,7 +171,7 @@ func nativeDeviceFixtureWithHistory(t *testing.T, f *authenticatedPasswordFixtur
 		t.Fatal(err)
 	}
 	if selected == nil {
-		selected = oauthpostgres.DeviceMigrationSource{Base: base, Schema: "oauth_store", Version: 7020}
+		selected = devicepostgres.MigrationSource{Base: base, Schema: "oauth_store", Version: 7020}
 	}
 	runner, err := migrations.NewRunner(selected, backend)
 	if err != nil {
@@ -201,11 +202,11 @@ func nativeDeviceFixtureWithHistory(t *testing.T, f *authenticatedPasswordFixtur
 		t.Fatal(err)
 	}
 	config := device.Config{Enabled: true, TenantID: f.tenant, VerificationURI: f.oauth.Protocol.Issuer.String() + "/device", TokenEndpoint: f.oauth.Protocol.Issuer.String() + "/oauth2/token", AuthorizationEndpoint: f.oauth.Protocol.Issuer.String() + "/oauth2/device_authorization", TTL: time.Minute, PollInterval: 5 * time.Second, VerificationURICompleteBytes: 512, LookupLimit: 32}
-	nativeConfig := oauthpostgres.DeviceConfig{Policy: config, LookupKeys: []oauth.TokenDigestKey{key}, ActiveLookupKeyVersion: 1}
+	nativeConfig := devicepostgres.Config{Policy: config, LookupKeys: []oauth.TokenDigestKey{key}, ActiveLookupKeyVersion: 1}
 	for _, change := range configure {
 		change(&nativeConfig)
 	}
-	native, err := store.DeviceStore(nativeConfig)
+	native, err := devicepostgres.NewStore(store, nativeConfig)
 	if err != nil {
 		t.Fatal("native device factory rejected actual composition", err)
 	}
@@ -218,8 +219,8 @@ func nativeDeviceFixtureWithHistory(t *testing.T, f *authenticatedPasswordFixtur
 
 func TestNativeDeviceUserCodeCollisionAcrossRetainedLookupKeysCannotShadowOriginal(t *testing.T) {
 	f := passwordFixture(t)
-	var retained oauthpostgres.DeviceConfig
-	d, core := nativeDeviceFixture(t, &f, func(c *oauthpostgres.DeviceConfig) { retained = *c })
+	var retained devicepostgres.Config
+	d, core := nativeDeviceFixture(t, &f, func(c *devicepostgres.Config) { retained = *c })
 	issued, _ := issueNativeDevice(t, f, d)
 	var material [32]byte
 	if _, err := rand.Read(material[:]); err != nil {
@@ -236,7 +237,7 @@ func TestNativeDeviceUserCodeCollisionAcrossRetainedLookupKeysCannotShadowOrigin
 	if err != nil {
 		t.Fatal(err)
 	}
-	native, err := store.DeviceStore(retained)
+	native, err := devicepostgres.NewStore(store, retained)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,8 +266,8 @@ func TestNativeDeviceUserCodeCollisionAcrossRetainedLookupKeysCannotShadowOrigin
 
 func TestNativeDeviceConcurrentRetainedKeyIssuanceHasOneUserCodeOwner(t *testing.T) {
 	f := passwordFixture(t)
-	var configured oauthpostgres.DeviceConfig
-	_, core := nativeDeviceFixture(t, &f, func(c *oauthpostgres.DeviceConfig) { configured = *c })
+	var configured devicepostgres.Config
+	_, core := nativeDeviceFixture(t, &f, func(c *devicepostgres.Config) { configured = *c })
 	var material [32]byte
 	if _, err := rand.Read(material[:]); err != nil {
 		t.Fatal(err)
@@ -285,7 +286,7 @@ func TestNativeDeviceConcurrentRetainedKeyIssuanceHasOneUserCodeOwner(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	var natives [2]*oauthpostgres.DeviceStore
+	var natives [2]*devicepostgres.Store
 	var executions [2]oauth.DeviceExecution
 	for i := range 2 {
 		c := configured
@@ -303,7 +304,7 @@ func TestNativeDeviceConcurrentRetainedKeyIssuanceHasOneUserCodeOwner(t *testing
 				t.Fatal(err)
 			}
 		}
-		natives[i], err = selected.DeviceStore(c)
+		natives[i], err = devicepostgres.NewStore(selected, c)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -382,8 +383,8 @@ func TestNativeDeviceOtherAuthenticatedClientCannotPollOrCancelOriginal(t *testi
 	f := passwordFixture(t)
 	f.oauth.Protocol.Clients[0].DeviceAuthorization = true
 	other, _, credential := addConfiguredConfidentialClient(t, &f)
-	var configured oauthpostgres.DeviceConfig
-	d, core := nativeDeviceFixture(t, &f, func(c *oauthpostgres.DeviceConfig) { configured = *c })
+	var configured devicepostgres.Config
+	d, core := nativeDeviceFixture(t, &f, func(c *devicepostgres.Config) { configured = *c })
 	issued, wire := issueNativeDevice(t, f, d)
 	projection, err := core.DeviceClientSource(f.ctx, oauth.DeviceClientSourceRequest{ClientID: other.ID, ClientAuthentication: credential})
 	if err != nil || projection.Client.ID != other.ID {
@@ -393,7 +394,7 @@ func TestNativeDeviceOtherAuthenticatedClientCannotPollOrCancelOriginal(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	native, err := store.DeviceStore(configured)
+	native, err := devicepostgres.NewStore(store, configured)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
 	oauthpostgres "github.com/faustbrian/go-oauth-server/postgres"
+	devicepostgres "github.com/faustbrian/go-oauth-server/postgres/device"
 )
 
 type deviceCompositionHistory struct {
@@ -36,7 +37,7 @@ func TestDeviceCompositionHistoryRetainsOriginalChecksumsAndIsForwardOnly(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := oauthpostgres.DeviceCompositionMigrationSource{Base: base, Schema: "oauth_store", Version: 7020}
+	source := devicepostgres.CompositionMigrationSource{Base: base, Schema: "oauth_store", Version: 7020}
 	history, err := source.Load(ctx)
 	if err != nil || len(history) != len(before)+2 {
 		t.Fatal("complete selected history did not append two owned steps", err)
@@ -56,7 +57,7 @@ func TestDeviceCompositionHistoryRetainsOriginalChecksumsAndIsForwardOnly(t *tes
 	if err != nil || reloaded[0].Checksum() != before[0].Checksum() {
 		t.Fatal("caller mutation changed original source history", err)
 	}
-	legacy, err := (oauthpostgres.DeviceMigrationSource{Base: oauthpostgres.MigrationSource{Schema: "oauth_store", Version: 7000}, Schema: "oauth_store", Version: 7020}).Load(ctx)
+	legacy, err := (devicepostgres.MigrationSource{Base: oauthpostgres.MigrationSource{Schema: "oauth_store", Version: 7000}, Schema: "oauth_store", Version: 7020}).Load(ctx)
 	if err != nil || legacy[len(legacy)-1].Checksum().String() != "sha256:c5359cfaf8874108243939388fdc546d189c741affadd439510f98e1089e773c" {
 		t.Fatal("published original device migration checksum changed", err)
 	}
@@ -77,19 +78,19 @@ func TestDeviceCompositionRejectsUnknownModifiedAndReorderedHistory(t *testing.T
 	reordered[1], reordered[2] = reordered[2], reordered[1]
 	for _, tc := range []struct {
 		name   string
-		source oauthpostgres.DeviceCompositionMigrationSource
+		source devicepostgres.CompositionMigrationSource
 	}{
-		{"empty", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionHistory{}, Schema: "oauth_store", Version: 7020}},
-		{"missing-exchange", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionHistory{steps: base[:5]}, Schema: "oauth_store", Version: 7020}},
-		{"unknown-extra", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionHistory{steps: append(append([]migrations.Migration(nil), base...), base[5])}, Schema: "oauth_store", Version: 7020}},
-		{"modified", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionHistory{steps: modified}, Schema: "oauth_store", Version: 7020}},
-		{"reordered", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionHistory{steps: reordered}, Schema: "oauth_store", Version: 7020}},
-		{"foreign-schema", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionBase(), Schema: "other_store", Version: 7020}},
-		{"conflicting-version", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store", Version: 7013}},
-		{"second-version-overflow", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store", Version: migrations.Version(math.MaxInt64)}},
-		{"zero-version", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store"}},
-		{"invalid-schema", oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionBase(), Schema: "public", Version: 7020}},
-		{"nil-base", oauthpostgres.DeviceCompositionMigrationSource{Schema: "oauth_store", Version: 7020}},
+		{"empty", devicepostgres.CompositionMigrationSource{Base: deviceCompositionHistory{}, Schema: "oauth_store", Version: 7020}},
+		{"missing-exchange", devicepostgres.CompositionMigrationSource{Base: deviceCompositionHistory{steps: base[:5]}, Schema: "oauth_store", Version: 7020}},
+		{"unknown-extra", devicepostgres.CompositionMigrationSource{Base: deviceCompositionHistory{steps: append(append([]migrations.Migration(nil), base...), base[5])}, Schema: "oauth_store", Version: 7020}},
+		{"modified", devicepostgres.CompositionMigrationSource{Base: deviceCompositionHistory{steps: modified}, Schema: "oauth_store", Version: 7020}},
+		{"reordered", devicepostgres.CompositionMigrationSource{Base: deviceCompositionHistory{steps: reordered}, Schema: "oauth_store", Version: 7020}},
+		{"foreign-schema", devicepostgres.CompositionMigrationSource{Base: deviceCompositionBase(), Schema: "other_store", Version: 7020}},
+		{"conflicting-version", devicepostgres.CompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store", Version: 7013}},
+		{"second-version-overflow", devicepostgres.CompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store", Version: migrations.Version(math.MaxInt64)}},
+		{"zero-version", devicepostgres.CompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store"}},
+		{"invalid-schema", devicepostgres.CompositionMigrationSource{Base: deviceCompositionBase(), Schema: "public", Version: 7020}},
+		{"nil-base", devicepostgres.CompositionMigrationSource{Schema: "oauth_store", Version: 7020}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var invalid identity.InvalidInputError
@@ -101,7 +102,7 @@ func TestDeviceCompositionRejectsUnknownModifiedAndReorderedHistory(t *testing.T
 }
 
 func TestDeviceCompositionPreservesCancellationAndBaseFailure(t *testing.T) {
-	source := oauthpostgres.DeviceCompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store", Version: 7020}
+	source := devicepostgres.CompositionMigrationSource{Base: deviceCompositionBase(), Schema: "oauth_store", Version: 7020}
 	if _, err := source.Load(nil); err == nil {
 		t.Fatal("nil context accepted")
 	}

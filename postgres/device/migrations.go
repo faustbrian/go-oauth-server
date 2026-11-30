@@ -1,4 +1,4 @@
-package oauthpostgres
+package devicepostgres
 
 import (
 	"context"
@@ -7,22 +7,25 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	"github.com/faustbrian/go-oauth-server/postgres/internal/schema"
 	"github.com/jackc/pgx/v5"
 )
 
-// DeviceMigrationSource appends optional device state to the selected ordinary
+// MigrationSource appends optional device state to the selected ordinary
 // human/consent history. This first profile excludes workload and silent-OIDC
 // artifact histories. Stop writers, install, then deploy only device-aware
 // writers before activation. Base OAuth construction/bootstrap does not select
 // this source. No down migration may erase committed grant/recovery authority.
-type DeviceMigrationSource struct {
+type MigrationSource struct {
 	Base    migrations.Source
 	Schema  string
 	Version migrations.Version
 }
 
-func (s DeviceMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || s.Base == nil || !validSchema(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
+// Load returns independently owned forward-only history without IO. Invalid
+// input is rejected before cancellation; Base errors are returned unchanged.
+func (s MigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	if ctx == nil || s.Base == nil || !schema.ValidName(s.Schema) || s.Version == 0 || s.Version > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "oauth_device_migration"}
 	}
 	if ctx.Err() != nil {

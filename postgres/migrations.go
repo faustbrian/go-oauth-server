@@ -10,6 +10,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	migrations "github.com/faustbrian/go-migrations/v3"
+	"github.com/faustbrian/go-oauth-server/postgres/internal/schema"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -43,17 +44,7 @@ func (s MigrationSource) Load(ctx context.Context) ([]migrations.Migration, erro
 	return []migrations.Migration{migration}, nil
 }
 
-func validSchema(s string) bool {
-	if len(s) == 0 || len(s) > 63 || s == "public" || s == "identity" || s == "information_schema" || strings.HasPrefix(s, "pg_") {
-		return false
-	}
-	for i := range len(s) {
-		if !(s[i] >= 'a' && s[i] <= 'z' || s[i] == '_' || i > 0 && s[i] >= '0' && s[i] <= '9') {
-			return false
-		}
-	}
-	return true
-}
+func validSchema(s string) bool { return schema.ValidName(s) }
 
 // Protocol bearers never enter these tables: only domain-separated keyed
 // digests and public provenance do. The coordinator owns generated-output

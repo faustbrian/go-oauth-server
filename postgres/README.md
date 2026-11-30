@@ -1208,16 +1208,15 @@ association, historical recovery, redirect registration and rollback constraints
 
 ## Optional native device authorization
 
-`Store.DeviceStore(DeviceConfig)` explicitly selects the unbound OAuth-only
-RFC 8628 consumer documented in the [`device` module](../device/README.md).
-The factory uses this existing store/coordinator and root-owned typed
-projections; the production PostgreSQL package imports no device child.
-Ordinary `NewStore`/`NewService` perform no device bootstrap and need no device
-policy, lookup keys or schema. The child remains a test-only dependency of the
-native integration consumer, not a mandatory production module.
+Import `github.com/faustbrian/go-oauth-server/postgres/device` explicitly.
+`devicepostgres.NewStore(base, devicepostgres.Config{...})` selects the
+unbound OAuth-only RFC 8628 consumer documented in the [`device`
+protocol module](../device/README.md). It uses the existing base coordinator
+and grant authority. Ordinary `postgres.NewStore` and `postgres.NewService`
+import no device implementation and need no device policy, keys or schema.
 
 Before selecting this profile, install the existing rate-limit owner migration
-and append `DeviceMigrationSource` after ordinary OAuth/consent history. This
+and append `devicepostgres.MigrationSource` after ordinary OAuth/consent history. This
 first forward history excludes installed workload and silent-OIDC artifact
 variants; the separate explicit coexistence profile below supports one complete
 populated history without changing that original migration. Stop writers for
@@ -1236,7 +1235,7 @@ root-owned token winner. A complete verification URI is not approval.
 
 ### Populated workload/OIDC/exchange coexistence
 
-`DeviceCompositionMigrationSource` selects a distinct immutable forward profile
+`devicepostgres.CompositionMigrationSource` selects a distinct immutable forward profile
 for a database whose exact installed OAuth history is, in order:
 
 1. `MigrationSource`;
@@ -1251,7 +1250,7 @@ unused successor versions for `Version` and `Version+1`, then pass the source to
 the existing migration runner in the **same OAuth history namespace**:
 
 ```go
-selected := oauthpostgres.DeviceCompositionMigrationSource{
+selected := devicepostgres.CompositionMigrationSource{
     Base: installedOAuthHistory, Schema: "oauth_store", Version: nextVersion,
 }
 ```
@@ -1262,7 +1261,7 @@ modified, reordered, unknown-extra and already-device histories are rejected.
 Other orders and managed/pairwise/logout/human-delegation combinations are not
 selected by this finite profile. Ordinary OAuth bootstrap is unchanged and
 does not require any device history or child module. Do not wrap an already
-installed original `DeviceMigrationSource` or rewrite published SQL to convert
+installed original `devicepostgres.MigrationSource` or rewrite published SQL to convert
 between profiles.
 
 Use a distinct OAuth-only registered device client alongside the OIDC and

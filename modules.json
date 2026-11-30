@@ -154,7 +154,10 @@
           "coverage_required": true,
           "build_required": true,
           "build_tags": []
-        }
+        },
+        {"module_directory":"postgres","directory":"postgres/device","name":"devicepostgres","import_path":"github.com/faustbrian/go-oauth-server/postgres/device","kind":"public","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"postgres","directory":"postgres/internal/deviceaccess","name":"deviceaccess","import_path":"github.com/faustbrian/go-oauth-server/postgres/internal/deviceaccess","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+        {"module_directory":"postgres","directory":"postgres/internal/schema","name":"schema","import_path":"github.com/faustbrian/go-oauth-server/postgres/internal/schema","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]}
       ],
       "purpose": "Experimental native PostgreSQL public-client authorization-code/S256, independent consent, opaque token, refresh and revocation execution; complete provider qualification remains pending.",
       "lifecycle": "experimental",
@@ -237,10 +240,12 @@
         ],
         "public_package_identifier": "oauthpostgres",
         "primary_entry_packages": [
-          "github.com/faustbrian/go-oauth-server/postgres"
+          "github.com/faustbrian/go-oauth-server/postgres",
+          "github.com/faustbrian/go-oauth-server/postgres/device"
         ],
         "package_selection": {
-          "github.com/faustbrian/go-oauth-server/postgres": "Experimental native public-client code/S256 composition; install actual public owner histories before use. Tagged local PostgreSQL acceptance is separate from hosted documentation compilation."
+          "github.com/faustbrian/go-oauth-server/postgres": "Native OAuth composition without the optional device storage; install the selected owner's histories before use.",
+          "github.com/faustbrian/go-oauth-server/postgres/device": "Explicit device flow over the same coordinator, requiring the selected installed device history."
         },
         "lifecycle_status": "active",
         "maturity": "experimental",

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Move experimental native device configuration, storage, and migration
+  sources to `postgres/device`. Replace `store.DeviceStore(config)` with
+  `devicepostgres.NewStore(store, config)`; use `devicepostgres.Config`,
+  `MigrationSource` and `CompositionMigrationSource`. Existing SQL checksums
+  and ordinary OAuth constructors remain unchanged.
+
 - Add explicit verify-only legacy USER-key resource composition through the
   existing native token/current-source/lineage reader. Actual digest-only
   imports and narrowed descendants retain original identity and absent expiry;

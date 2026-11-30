@@ -20,6 +20,7 @@ import (
 	device "github.com/faustbrian/go-oauth-server/device"
 	op "github.com/faustbrian/go-oauth-server/oidc"
 	oauthpostgres "github.com/faustbrian/go-oauth-server/postgres"
+	devicepostgres "github.com/faustbrian/go-oauth-server/postgres/device"
 	password "github.com/faustbrian/go-password/v2"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -243,7 +244,7 @@ func deviceCompositionOIDC(t *testing.T, f *authenticatedPasswordFixture, histor
 func TestNativeDeviceCompositionPopulatedWorkloadSilentExchangeHistory(t *testing.T) {
 	c := populatedDeviceComposition(t)
 	f := c.human
-	source := oauthpostgres.DeviceCompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020}
+	source := devicepostgres.CompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020}
 	d, core := nativeDeviceFixtureWithHistory(t, &f, source)
 	for _, request := range []device.DeviceRequest{
 		{ClientID: "public-web", Scopes: []string{"openid"}, Network: "192.0.2.1"},
@@ -363,7 +364,7 @@ func TestNativeDeviceCompositionInstallContentionRollsBackThenReplays(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := oauthpostgres.DeviceCompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020}
+	source := devicepostgres.CompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020}
 	runner, err := migrations.NewRunner(source, backend)
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +402,7 @@ func TestNativeDeviceCompositionInstallContentionRollsBackThenReplays(t *testing
 func TestNativeDeviceCompositionConsentWithdrawalDeniesOriginalApproval(t *testing.T) {
 	c := populatedDeviceComposition(t)
 	f := c.human
-	d, core := nativeDeviceFixtureWithHistory(t, &f, oauthpostgres.DeviceCompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020})
+	d, core := nativeDeviceFixtureWithHistory(t, &f, devicepostgres.CompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020})
 	issued, wire := issueNativeDeviceForClient(t, f, d, "other-public-web")
 	if _, err := d.Approve(f.ctx, device.Approval{Verification: device.Verification{Session: f.browser, UserCode: issued.UserCode, Network: "192.0.2.1"}, Origin: f.oauth.Protocol.Issuer.String(), CSRF: f.csrf, ConfirmedUserCode: issued.UserCode}); err != nil {
 		t.Fatal(err)
@@ -442,7 +443,7 @@ func TestNativeDeviceCompositionUnknownTokenCommitRecoversOnlyOriginalMetadata(t
 	fault := &oauthCommitFault{}
 	c := populatedDeviceComposition(t, fault)
 	f := c.human
-	d, _ := nativeDeviceFixtureWithHistory(t, &f, oauthpostgres.DeviceCompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020})
+	d, _ := nativeDeviceFixtureWithHistory(t, &f, devicepostgres.CompositionMigrationSource{Base: c.history, Schema: "oauth_store", Version: 7020})
 	issued, wire := issueNativeDeviceForClient(t, f, d, "other-public-web")
 	if _, err := d.Approve(f.ctx, device.Approval{Verification: device.Verification{Session: f.browser, UserCode: issued.UserCode, Network: "192.0.2.1"}, Origin: f.oauth.Protocol.Issuer.String(), CSRF: f.csrf, ConfirmedUserCode: issued.UserCode}); err != nil {
 		t.Fatal(err)

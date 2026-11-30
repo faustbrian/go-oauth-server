@@ -26,6 +26,9 @@
       "build_required": true,
       "build_tags": []
     },
+    {"module_directory":"postgres","directory":"postgres/device","name":"devicepostgres","import_path":"github.com/faustbrian/go-oauth-server/postgres/device","kind":"public","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+    {"module_directory":"postgres","directory":"postgres/internal/deviceaccess","name":"deviceaccess","import_path":"github.com/faustbrian/go-oauth-server/postgres/internal/deviceaccess","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
+    {"module_directory":"postgres","directory":"postgres/internal/schema","name":"schema","import_path":"github.com/faustbrian/go-oauth-server/postgres/internal/schema","kind":"internal","production":true,"executable":true,"coverage_required":true,"build_required":true,"build_tags":[]},
     {
       "module_directory": "oidc",
       "directory": "oidc",

@@ -33,6 +33,7 @@
       "tag_prefix": "v",
       "owned_dependencies": [
         "github.com/faustbrian/go-authentication/v2",
+        "github.com/faustbrian/go-authentication/v3",
         "github.com/faustbrian/go-identity",
         "github.com/faustbrian/go-identity/session"
       ],

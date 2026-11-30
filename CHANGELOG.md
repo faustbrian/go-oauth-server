@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Use authentication v3 for session proof assurance while retaining the
+  existing v2 Basic and Bearer inputs and the original fresh-proof checks.
+
 - Expose a workload-only access exchange entry point for transports that must
   exclude human and API-key exchange even when the issuer enables them.
 

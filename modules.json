@@ -338,6 +338,7 @@
       "version": "0.0.0",
       "tag_prefix": "oidc/v",
       "owned_dependencies": [
+        "github.com/faustbrian/go-authentication/v3",
         "github.com/faustbrian/go-oauth-server",
         "github.com/faustbrian/go-identity"
       ],

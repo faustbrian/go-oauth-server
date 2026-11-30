@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Adopt the shared issuer's published session proof types without changing
+  silent authorization or logout behavior.
+
 - Opt into consented `profile` UserInfo with current native display `name` only.
   Omit absent names, retain minimized ID tokens and default scopes, and deny
   inconsistent or expired native custody without partial claims. Other profile

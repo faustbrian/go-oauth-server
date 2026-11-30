@@ -4,13 +4,14 @@ go 1.27.0
 
 require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261130021044-8a62cfb5d973
-	github.com/faustbrian/go-identity/session v0.0.0-20261130021044-8a62cfb5d973
-	github.com/faustbrian/go-oauth-server v0.0.0-20261129180705-6d32210275c5
+	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
+	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
+	github.com/faustbrian/go-oauth-server v0.0.0-20261130085451-657d2a7416e0
 )
 
 require (
 	github.com/faustbrian/go-audit v1.0.0 // indirect
+	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c // indirect
 	github.com/faustbrian/go-authorization/v3 v3.1.0 // indirect
 	github.com/faustbrian/go-capability/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-clock v1.2.1 // indirect

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Adopt matching Identity and OAuth root dependencies while preserving the
+  existing device authorization and v2 credential behavior.
+
 - Document the native populated workload/OIDC/exchange coexistence profile and
   its separate immutable forward history. Existing ordinary-history consumers
   retain the original device migration and protocol APIs unchanged.

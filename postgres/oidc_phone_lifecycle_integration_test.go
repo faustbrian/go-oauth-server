@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
@@ -149,7 +149,7 @@ func phoneResetOwner(t *testing.T, f authenticatedPasswordFixture, p *nativePhon
 	return reset
 }
 
-func phoneAction(t *testing.T, f authenticatedPasswordFixture, p *nativePhoneFixture, action string) (*passwordpg.ActionPrimarySource, auth.ReauthenticationProof) {
+func phoneAction(t *testing.T, f authenticatedPasswordFixture, p *nativePhoneFixture, action string) (*passwordpg.ActionPrimarySource, proofauth.ReauthenticationProof) {
 	t.Helper()
 	c := p.proof
 	target := passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: action, Audience: "oidc-phone-lifecycle"}
@@ -388,7 +388,7 @@ func (p *nativePhoneFixture) replace(t *testing.T, f authenticatedPasswordFixtur
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, err := auth.NewOneTimeCode(captured)
+	code, err := proofauth.NewOneTimeCode(captured)
 	captured = ""
 	if err != nil {
 		t.Fatal(err)

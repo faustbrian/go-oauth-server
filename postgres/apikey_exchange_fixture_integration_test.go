@@ -11,6 +11,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
 	"github.com/faustbrian/go-identifier/v2"
@@ -163,7 +164,7 @@ func genuineAPIKeyManagerBearerWithRisk(t *testing.T, f authenticatedPasswordFix
 	}
 	caller := authorization.DecisionContext{PolicyRevision: 9, Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: baselineActor}, Tenant: authorization.TenantID(f.tenant), Action: "identity.password.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.signin"}}}
 	result, err := signin.Signin(f.ctx, password.SigninRequest{TenantID: f.tenant, PreAuthID: flow.Binding.ID, Cookie: auth.NewBearerCredential(flowWire), Identifier: inputIdentifier, Password: secret, Remember: remember, Caller: caller, Origin: c.Origins[0], CallbackURL: c.CallbackURLs[0], Network: "192.0.2.10", Device: "m33-api-key-manager"})
-	if err != nil || result.State != auth.SignInStateAuthenticated || result.Transport != password.BearerSignin || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || result.Issuance.Session.CSRFState() != (session.CSRFState{}) {
+	if err != nil || result.State != proofauth.SignInStateAuthenticated || result.Transport != password.BearerSignin || result.Issuance.CommitOutcome != identity.CommitOutcomeCommitted || result.Issuance.Session.CSRFState() != (session.CSRFState{}) {
 		t.Fatal("actual registered bearer signin for key management", err)
 	}
 	bindings, err := result.Issuance.Session.Bindings()

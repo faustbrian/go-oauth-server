@@ -13,7 +13,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	issuerpg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-capability/v2"
@@ -419,7 +419,7 @@ func fixtureGraph(ctx context.Context, origin string, fixtureKeys map[string][32
 		if err != nil {
 			return nil, err
 		}
-		collectChange := func(ctx context.Context, original identity.CommandBinding, proof auth.ReauthenticationProof, scope risk.Context, candidate primitive.Secret) ([]risk.Signal, error) {
+		collectChange := func(ctx context.Context, original identity.CommandBinding, proof proofauth.ReauthenticationProof, scope risk.Context, candidate primitive.Secret) ([]risk.Signal, error) {
 			attempt, err := identity.ParsePreAuthTransactionID(string(proof.Proof.ID))
 			if err != nil {
 				return nil, err

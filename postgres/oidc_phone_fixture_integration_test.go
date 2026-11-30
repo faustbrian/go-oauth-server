@@ -12,7 +12,7 @@ import (
 
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
-	auth "github.com/faustbrian/go-authentication/v2"
+	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -307,7 +307,7 @@ func (p *nativePhoneFixture) verify(t *testing.T, f authenticatedPasswordFixture
 	if wrong {
 		code[0] = '0' + (code[0]-'0'+1)%10
 	}
-	credential, err := auth.NewOneTimeCode(string(code))
+	credential, err := proofauth.NewOneTimeCode(string(code))
 	clear(code)
 	if err != nil {
 		t.Fatal(err)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose the private session JWT's exact digest without spending its reveal
+  permission, so the issuer can persist a keyed commitment before delivery.
+
 - Separate the private session-access JWT signing and signature verification
   capability from ID tokens. Both retain the existing durable signing-key
   reservation and compromise authority; neither capability issues a grant.

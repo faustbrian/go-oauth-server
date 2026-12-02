@@ -72,12 +72,28 @@ func TestSessionAccessJWTSigningSeparatesIDTokenPurpose(t *testing.T) {
 	if err != nil || kid != keys[0].Kid || lifecycle.reservedUntil != expiry {
 		t.Fatal("private signing must reserve expiry under the exact active key", err)
 	}
+	copyAccess := privateAccess
+	beforeReveal, err := privateAccess.Digest()
+	if err != nil {
+		t.Fatal("digest denied signed custody before delivery", err)
+	}
+	copyDigest, err := copyAccess.Digest()
+	if err != nil || copyDigest != beforeReveal {
+		t.Fatal("copied custody changed the exact signed digest", err)
+	}
 	privateWire, err := privateAccess.Reveal()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if beforeReveal != sha256.Sum256([]byte(privateWire)) {
+		t.Fatal("custody digest did not hash the exact signed compact bytes")
+	}
+	afterReveal, err := copyAccess.Digest()
+	if err != nil || afterReveal != beforeReveal {
+		t.Fatal("revealing custody changed or invalidated its immutable digest", err)
+	}
 	assertPrivateAccessJWSEnvelope(t, privateWire, kid, &private.PublicKey)
-	if next, err := privateAccess.Reveal(); err == nil || next != "" {
+	if next, err := copyAccess.Reveal(); !errors.Is(err, oauth.ErrAlreadyRevealed) || next != "" {
 		t.Fatal("secret custody released the same token again")
 	}
 	if strings.Contains(fmt.Sprintf("%+v", privateAccess), privateWire) {
@@ -89,6 +105,9 @@ func TestSessionAccessJWTSigningSeparatesIDTokenPurpose(t *testing.T) {
 	proof, err := signer.VerifySessionAccessJWT(ctx, privateWire)
 	if err != nil || proof.KeyID() != kid || string(proof.Payload()) != string(payload) || proof.ReadStartedAt() != now {
 		t.Fatal("private verifier did not return signature and original key read", err)
+	}
+	if proof.Digest() != beforeReveal {
+		t.Fatal("signed custody and verified envelope disagree on the exact wire digest")
 	}
 	before := lifecycle.reads
 	if _, err := signer.VerifyCompact(ctx, privateWire); !errors.Is(err, oauth.ErrInvalidRequest) || lifecycle.reads != before {
@@ -119,6 +138,17 @@ func TestSessionAccessJWTSigningSeparatesIDTokenPurpose(t *testing.T) {
 	refused, refusedKey, err := signer.SignSessionAccessJWT(ctx, payload, expiry)
 	if wire, _ := refused.Reveal(); !errors.Is(err, oauth.ErrUnavailable) || refusedKey != "" || wire != "" {
 		t.Fatal("failed durable reservation yielded a private token", err)
+	}
+}
+
+func TestSessionAccessJWTZeroDigestDenies(t *testing.T) {
+	var token oauth.SessionAccessJWT
+	digest, err := token.Digest()
+	if !errors.Is(err, oauth.ErrInvalidRequest) || digest != ([32]byte{}) {
+		t.Fatal("zero custody returned a digest or a non-redacted denial")
+	}
+	if wire, err := token.Reveal(); !errors.Is(err, oauth.ErrInvalidRequest) || wire != "" {
+		t.Fatal("digest changed zero custody into revealable material")
 	}
 }
 

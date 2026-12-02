@@ -2,6 +2,7 @@ package oauthserver
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"time"
 )
@@ -17,6 +18,17 @@ const (
 // authenticated-session profile. It is not an ID token, a committed grant,
 // or current authorization. Copied values share the same reveal permission.
 type SessionAccessJWT struct{ custody *tokenState }
+
+// Digest hashes the exact signed compact bytes without revealing the JWT or
+// spending the shared reveal permission. Zero custody returns ErrInvalidRequest.
+// This commitment is not authentication, current authority, or a keyed durable
+// lookup. Bind it under a separate key and domain before persistence.
+func (t SessionAccessJWT) Digest() ([32]byte, error) {
+	if t.custody == nil {
+		return [32]byte{}, ErrInvalidRequest
+	}
+	return sha256.Sum256([]byte(t.custody.wire)), nil
+}
 
 // Reveal releases the wire representation once. The caller must not deliver
 // it until the corresponding grant and session fences have committed.

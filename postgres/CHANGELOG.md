@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in, digest-only storage for private session access JWT issuance.
+  Leave existing OAuth artifact storage and signing history unchanged.
+
 - Keep the base issuer free of identity password workflows by consuming the
   dedicated native organization credential authority. A standalone example
   exercises workload issuance, introspection and revocation without device,

@@ -39,13 +39,14 @@ type preparedOutput struct {
 	Generation        uint64
 	Input             phaseInput
 	Artifacts         []generatedArtifact
-	IDToken           string             `json:",omitempty"`
-	Subject           string             `json:",omitempty"`
-	SigningKeyID      string             `json:",omitempty"`
-	ClientSecret      string             `json:",omitempty"`
-	ClientDigest      []byte             `json:",omitempty"`
-	EndSessionCommand identity.CommandID `json:",omitempty"`
-	DeviceCodes       *devicePreparation `json:",omitempty"`
+	IDToken           string              `json:",omitempty"`
+	Subject           string              `json:",omitempty"`
+	SigningKeyID      string              `json:",omitempty"`
+	ClientSecret      string              `json:",omitempty"`
+	ClientDigest      []byte              `json:",omitempty"`
+	EndSessionCommand identity.CommandID  `json:",omitempty"`
+	DeviceCodes       *devicePreparation  `json:",omitempty"`
+	SessionProof      *storedSessionProof `json:",omitempty"`
 }
 
 // Generated credentials exist only in invocation memory or the existing
@@ -80,6 +81,7 @@ type phase struct {
 	device            *deviceParticipant
 	deviceCodes       *devicePreparation
 	apiKeyObservation *apiKeyCurrentAuthority
+	sessionProof      *sessionProofPhase
 }
 
 var _ kernel.FeaturePreparationContributor = (*phase)(nil)
@@ -110,6 +112,9 @@ func (p *phase) operation(name string) identity.FeatureOperation {
 	}
 	if name == "identity.oauth-server.end-session" {
 		return endSessionOperation()
+	}
+	if name == sessionAccessProofOperation {
+		return sessionProofOperation()
 	}
 	if p.input.Grant.Workload != nil {
 		return workloadOperation(name)
@@ -155,6 +160,9 @@ func (p *phase) FeatureOperations() []identity.FeatureOperation {
 	if p.device != nil {
 		operations = append(operations, deviceOperations()...)
 	}
+	if p.sessionProof != nil {
+		operations = append(operations, sessionProofOperation())
+	}
 	return operations
 }
 func (p *phase) registration() kernel.FeatureRegistration {
@@ -169,6 +177,8 @@ func (p *phase) auditActions() []string {
 		return []string{p.deviceAuditAction()}
 	}
 	switch p.input.Transition {
+	case prepareSessionAccessProof:
+		return []string{"identity.oauth_server.authorize"}
 	case endSession:
 		return []string{"identity.oauth_server.end_session"}
 	case createManagedClient:
@@ -213,6 +223,8 @@ func (p *phase) lifecycle() kernel.LifecyclePlan {
 	before := p.input.Grant.Version
 	event := "grant.revoked.v1"
 	switch p.input.Transition {
+	case prepareSessionAccessProof:
+		event = sessionAccessProofEvent
 	case endSession:
 		original, _ := sessionpg.OriginalSessionFromFields(p.input.Grant.Tenant, p.input.Grant.User, p.input.Grant.Source)
 		bindings, _ := original.Bindings()
@@ -259,6 +271,9 @@ func (p *phase) lifecycle() kernel.LifecyclePlan {
 }
 
 func (p *phase) subjectType() string {
+	if p.input.Transition == prepareSessionAccessProof {
+		return "session_access_proof"
+	}
 	if p.input.Device != nil && p.input.Device.Action != oauth.DeviceApprove && p.input.Device.Condition != oauth.DeviceSucceeded {
 		return "oauth_device"
 	}
@@ -562,6 +577,10 @@ func (p *phase) buildCommand() error {
 		return err
 	}
 	p.declaration = kernel.CommandPlan{Contributors: p.registry.Descriptors(), Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation(b.OperationID)}, SubjectType: p.subjectType(), CommandCounters: &counters, Lifecycle: &life, Audits: p.auditPlans(digest)}
+	if p.sessionProof != nil {
+		issuer := p.sessionProof.owner.config.Capabilities.Descriptor()
+		p.declaration.Contributors = slices.DeleteFunc(slices.Clone(p.declaration.Contributors), func(d kernel.ContributorDescriptor) bool { return d == issuer })
+	}
 	p.plan, err = p.coordinator.PrepareFeaturePreparationPlan(command, p.declaration)
 	return err
 }
@@ -644,7 +663,7 @@ func (p *phase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, c id
 	return p.checkArtifactExpiry(ctx, w)
 }
 func (p *phase) browserRequired() bool {
-	return p.input.ClientChange != nil && !p.registering() || p.input.Transition == endSession || p.input.Transition == createInteraction || p.input.Transition == approveInteraction || p.input.Transition == denyInteraction || p.input.Transition == deleteConsent || p.input.Transition == narrowConsent || p.input.Transition == approveDevice || p.input.Transition == denyDevice
+	return p.sessionProof != nil || p.input.ClientChange != nil && !p.registering() || p.input.Transition == endSession || p.input.Transition == createInteraction || p.input.Transition == approveInteraction || p.input.Transition == denyInteraction || p.input.Transition == deleteConsent || p.input.Transition == narrowConsent || p.input.Transition == approveDevice || p.input.Transition == denyDevice
 }
 func (p *phase) issuing() bool {
 	return p.input.Transition == createInteraction || p.input.Transition == approveInteraction || p.input.Transition == exchangeCode || p.input.Transition == rotateRefresh || p.input.Transition == createWorkload || p.exchanging() || p.input.Transition == createDevice || p.input.Transition == approveDevice || p.input.Device != nil && p.input.Device.Condition == oauth.DeviceSucceeded
@@ -765,6 +784,9 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 	}
 	if p.browserRequired() && (p.observation.ValidateAt(now) != nil || !now.Before(i.ObservationUntil)) {
 		return identity.ForbiddenError{}
+	}
+	if p.sessionProof != nil {
+		return p.requireSessionProofConsent(ctx, w)
 	}
 	if i.ClientChange != nil {
 		if p.clientManagement == nil || p.clientManagement.ValidateAt(now) != nil {
@@ -1057,6 +1079,14 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 		}
 	}
 	out := preparedOutput{Schema: 1, Generation: generation, Input: i}
+	if p.sessionProof != nil {
+		var err error
+		out.SessionProof, err = p.generatePrivateSessionProof(ctx, generation)
+		if err != nil {
+			return nil, err
+		}
+		defer out.SessionProof.release()
+	}
 	if i.Device != nil && i.Device.Action == oauth.DeviceIssue {
 		if p.deviceCodes == nil || p.device == nil {
 			return nil, identity.ForbiddenError{}
@@ -1254,6 +1284,15 @@ func (p *phase) restore(ctx context.Context, generation uint64, wire []byte, ini
 	if decodeJSON(plain, &out) != nil {
 		return identity.ForbiddenError{}
 	}
+	if (out.SessionProof != nil) != (p.sessionProof != nil) {
+		out.SessionProof.release()
+		return identity.ForbiddenError{}
+	}
+	defer func() {
+		if out.SessionProof != p.output.SessionProof {
+			out.SessionProof.release()
+		}
+	}()
 	transitionMatches := out.Input.Transition == p.input.Transition
 	if p.metadataRecovery {
 		// Recovery has no proposed consent/network intent. The owning
@@ -1405,6 +1444,7 @@ func (p *phase) restore(ctx context.Context, generation uint64, wire []byte, ini
 			return oauth.ErrUnavailable
 		}
 	}
+	p.releasePrivateProofMaterial()
 	p.input, p.output = out.Input, out
 	return nil
 }
@@ -1414,6 +1454,19 @@ func (p *phase) RestoreFeaturePreparation(ctx context.Context, c identity.Comman
 	}
 	if err := p.restore(ctx, generation, wire, false); err != nil {
 		return identity.Command{}, kernel.CommandPlan{}, err
+	}
+	if p.sessionProof != nil {
+		issued, err := p.restorePrivateSessionProof(ctx, generation)
+		if err != nil {
+			return identity.Command{}, kernel.CommandPlan{}, err
+		}
+		plan, err := issued.Plan()
+		if err != nil {
+			return identity.Command{}, kernel.CommandPlan{}, err
+		}
+		p.declaration.CapabilityIssuance = &plan
+		p.declaration.Contributors = append(slices.Clone(p.declaration.Contributors), plan.Contributor)
+		return p.command, p.declaration, nil
 	}
 	return p.command, p.plan, nil
 }
@@ -1442,8 +1495,18 @@ func (p *phase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Comm
 	if err := p.checkArtifactExpiry(ctx, w); err != nil {
 		return identity.FeatureReceipt{}, err
 	}
-	if err := p.mutate(ctx, w); err != nil {
-		return identity.FeatureReceipt{}, err
+	if p.sessionProof != nil {
+		prepared, err := p.restorePrivateSessionProof(ctx, generation)
+		if err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		if err := p.sessionProof.owner.config.Capabilities.Stage(ctx, w, prepared); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+	} else {
+		if err := p.mutate(ctx, w); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 	}
 	p.applied = true
 	if err := p.CheckFeatureCommit(ctx, w, c); err != nil {
@@ -1473,6 +1536,14 @@ func (p *phase) checkArtifactExpiry(ctx context.Context, w kernel.Work) error {
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
+	}
+	if p.sessionProof != nil {
+		local := p.store.now()
+		life, err := privateProofLifetime(p.observation, now)
+		if err != nil || p.input.Grant.ExpiresAt.After(life.ExpiresAt) || !now.Before(p.input.ObservationUntil) ||
+			!local.Before(p.input.ObservationUntil) || !now.Before(p.input.Grant.ExpiresAt) || !local.Before(p.input.Grant.ExpiresAt) {
+			return identity.ForbiddenError{}
+		}
 	}
 	// The consent-root lock may wait after the original source check. Neither
 	// that wait nor a second primary read can renew sensitive proof or admission.

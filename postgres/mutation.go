@@ -281,6 +281,15 @@ func effectDigest(b identity.CommandBinding, f kernel.FeatureRegistration, l ker
 // command transition. Today's grant/artifact state never manufactures a receipt;
 // the sole coordinator separately reconciles its journal, audit and lifecycle.
 func (p *phase) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
+	if p.sessionProof != nil {
+		b, f, life, err := w.FeatureScope(p)
+		if err != nil || b != p.input.Binding || f != p.registration() || life != p.lifecycle() {
+			return kernel.RecoveryUnknown, identity.ForbiddenError{}
+		}
+		// This feature only stages the capability. Its issuer, counters, audit
+		// and lifecycle each prove their actual durable effect separately.
+		return kernel.RecoveryNotCommitted, nil
+	}
 	if deviceOperationName(p.input.Binding.OperationID) {
 		return p.recoverDeviceParticipant(ctx, w)
 	}

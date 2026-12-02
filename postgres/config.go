@@ -455,7 +455,11 @@ func (s *Store) coordinator(p *phase) error {
 	if err != nil {
 		return oauth.ErrInvalidRequest
 	}
-	registry, err := kernel.NewContributorRegistry([]kernel.Contributor{s.domain, s.counters, audits, lifecycle, p})
+	contributors := []kernel.Contributor{s.domain, s.counters, audits, lifecycle, p}
+	if p.sessionProof != nil {
+		contributors = append(contributors, p.sessionProof.owner.config.Capabilities)
+	}
+	registry, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		return oauth.ErrInvalidRequest
 	}

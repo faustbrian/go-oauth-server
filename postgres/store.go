@@ -54,6 +54,7 @@ const (
 	exchangeHumanCode
 	createAPIKeyGrant
 	exchangeAPIKeyAccess
+	prepareSessionAccessProof
 )
 
 type grantRecord struct {
@@ -706,6 +707,9 @@ func (p *phase) bind(id identity.CommandID, operation, record string) {
 	p.input.Binding = identity.CommandBinding{CommandID: id, TenantID: g.Tenant, UserID: g.User, ActorID: identity.ActorID(g.User), ActorKind: authorization.SubjectUser, OperationID: operation, SchemaID: operation + ".public-password-v1", SchemaVersion: 1, PolicyID: p.store.config.PolicyID, PolicyVersion: p.store.config.Coordinator.AdmissionPolicy.PolicyVersion, RecordID: record, CorrelationID: string(id)}
 	if operation == "identity.oauth-server.end-session" {
 		p.input.Binding.SchemaID = endSessionOperation().SchemaID
+	}
+	if operation == sessionAccessProofOperation {
+		p.input.Binding.SchemaID = sessionProofOperation().SchemaID
 	}
 	if g.Workload != nil {
 		p.input.Binding.AnonymousFlowID = g.ID

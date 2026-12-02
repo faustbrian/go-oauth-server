@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prepare one short-lived private session access proof from a current browser
+  session and committed consent. Replay and unknown completion return no proof.
+
 - Add opt-in, digest-only storage for private session access JWT issuance.
   Leave existing OAuth artifact storage and signing history unchanged.
 

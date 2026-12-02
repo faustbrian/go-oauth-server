@@ -16,10 +16,10 @@ import (
 // it can withhold the COMMIT acknowledgement after an actual OAuth effect or
 // schedule a bounded actual PostgreSQL row-lock wait before a named statement.
 type oauthCommitFault struct {
-	armed, hit  atomic.Bool
-	before      bool
-	signup      bool
-	beforeWrite func([]byte)
+	armed, hit                 atomic.Bool
+	before                     bool
+	signup, capabilityIssuance bool
+	beforeWrite                func([]byte)
 }
 
 func (f *oauthCommitFault) dial(ctx context.Context, network, address string) (net.Conn, error) {
@@ -41,7 +41,10 @@ func (c *oauthFaultConn) Write(p []byte) (int, error) {
 	if c.fault.beforeWrite != nil {
 		c.fault.beforeWrite(p)
 	}
-	if c.fault.armed.Load() && (bytes.Contains(p, []byte(`INSERT INTO "oauth_store".effects(`)) || bytes.Contains(p, []byte(`INSERT INTO "oauth_store".device_effects(`)) || c.fault.signup && bytes.Contains(p, []byte(`INSERT INTO identity.registration_bindings(`))) {
+	if c.fault.armed.Load() && (bytes.Contains(p, []byte(`INSERT INTO "oauth_store".effects(`)) ||
+		bytes.Contains(p, []byte(`INSERT INTO "oauth_store".device_effects(`)) ||
+		c.fault.signup && bytes.Contains(p, []byte(`INSERT INTO identity.registration_bindings(`)) ||
+		c.fault.capabilityIssuance && bytes.Contains(p, []byte(`INSERT INTO public.capability_identity_one_use(`))) {
 		c.mutation.Store(true)
 	}
 	if c.fault.before && c.mutation.Load() && len(p) >= 5 && p[0] == 'Q' && bytes.EqualFold(p[5:], []byte("commit\x00")) && c.fault.hit.CompareAndSwap(false, true) {

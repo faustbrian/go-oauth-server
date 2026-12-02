@@ -1163,6 +1163,23 @@ recovery never reveals an unknown code/token, renews authority or executes again
 When committed delivery was lost, start a new authorized interaction instead
 of treating historical metadata as a recoverable bearer.
 
+## Prepare a private session access proof
+
+`NewSessionAccessProofService` explicitly selects one configured public
+browser client, resource, and scope set. Use the existing managed consent,
+request-key, command counter and capability issuance histories. Configure the
+same capability issuer and its encrypted preparation codec with retained keys.
+Authorize `identity.oauth-server.session-token-prepare` for the request-admission
+lookup and the authenticated user. `Prepare` requires the original browser
+session, origin, CSRF token and idempotency key.
+
+The first known commit returns one unused proof, bounded by one minute and
+the original session expiry. With `ConsentReuseTTL` selected, the original
+approval deadline also bounds each proof; an expired or legacy approval without
+a deadline must be explicitly renewed. A retry or unknown completion returns no proof.
+Preparation does not create an access grant, select an HTTP route, or modify
+the standard token exchange.
+
 ## Verification and ownership
 
 Integration tests are explicitly tagged `integration,oauthflow`; the base

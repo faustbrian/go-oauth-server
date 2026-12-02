@@ -5,6 +5,7 @@ package oauthpostgres_test
 import (
 	"crypto/sha256"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,8 +14,11 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	kernel "github.com/faustbrian/go-identity/postgres"
+	migrations "github.com/faustbrian/go-migrations/v3"
+	migrationdb "github.com/faustbrian/go-migrations/v3/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 	oauthpostgres "github.com/faustbrian/go-oauth-server/postgres"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 func legacyExchangeCommandID(t *testing.T) identity.CommandID {
@@ -154,7 +158,8 @@ func TestNativeLegacyAPIKeyExchangePreservesImportedRootAndModernIssuance(t *tes
 		}
 	}
 	recovery := oauthpostgres.RecoveryRequest{OperationID: "identity.oauth-server.token", CommandID: first.CommandID, ClientID: h.client.ID, ClientAuthentication: h.basic, Token: firstWire}
-	if original, err := h.store.Recover(h.f.ctx, recovery); err != nil || original.Outcome != identity.CommitOutcomeCommitted || original.CommandID != first.CommandID {
+	originalRecovery, err := h.store.Recover(h.f.ctx, recovery)
+	if err != nil || originalRecovery.Outcome != identity.CommitOutcomeCommitted || originalRecovery.CommandID != first.CommandID || originalRecovery.RetryAfter != 0 {
 		t.Fatal("actual original legacy-key exchange lost metadata-only recovery", err)
 	}
 	current, err := h.keys.Get(h.f.ctx, apikey.GetRequest{Authentication: h.manager, KeyID: importRequest.Record.ID})
@@ -186,9 +191,98 @@ func TestNativeLegacyAPIKeyExchangePreservesImportedRootAndModernIssuance(t *tes
 	if denied, err := h.service.Token(h.f.ctx, request); err == nil || denied.AccessToken != (oauth.Token{}) {
 		t.Fatal("revoked imported root issued another descendant")
 	}
-	if original, err := h.store.Recover(h.f.ctx, recovery); err != nil || original.Outcome != identity.CommitOutcomeCommitted || original.CommandID != first.CommandID {
+	if original, err := h.store.Recover(h.f.ctx, recovery); err != nil || original != originalRecovery {
 		t.Fatal("withdrawal replaced original historical metadata with current authority", err)
 	}
+
+	t.Run("organization_history_preserves_populated_revoked_legacy_lineage", func(t *testing.T) {
+		childRecovery := oauthpostgres.RecoveryRequest{OperationID: "identity.oauth-server.token", CommandID: child.CommandID, ClientID: h.client.ID, ClientAuthentication: h.basic, Token: firstWire}
+		originalChildRecovery, err := h.store.Recover(h.f.ctx, childRecovery)
+		if err != nil || originalChildRecovery.Outcome != identity.CommitOutcomeCommitted || originalChildRecovery.CommandID != child.CommandID || originalChildRecovery.RetryAfter != 0 {
+			t.Fatal("original parent custody lost revoked legacy-child metadata before migration", err)
+		}
+		if repeated, err := h.keys.Import(h.f.ctx, importRequest); err != nil || !reflect.DeepEqual(repeated, imported) {
+			t.Fatal("revoked legacy import lost its exact original status-only receipt before migration", err)
+		}
+		revokedRoot := current.Record
+
+		// Hash inside the disposable database so neither verifier material nor
+		// retained command custody enters the comparison or failure output.
+		const snapshot = `SELECT sha256(convert_to(jsonb_build_object(
+ 'grants',(SELECT jsonb_agg(to_jsonb(g) ORDER BY grant_id) FROM oauth_store.grants g),
+ 'artifacts',(SELECT jsonb_agg(to_jsonb(a) ORDER BY artifact_id) FROM oauth_store.artifacts a),
+ 'effects',(SELECT jsonb_agg(to_jsonb(e) ORDER BY tenant_id,command_id) FROM oauth_store.effects e),
+ 'keys',(SELECT jsonb_agg(to_jsonb(k) ORDER BY tenant_id,configuration_id,key_id) FROM identity_api_keys.keys k),
+ 'imports',(SELECT jsonb_agg(to_jsonb(i) ORDER BY tenant_id,configuration_id,key_id) FROM identity_api_keys.legacy_imports i),
+ 'key_effects',(SELECT jsonb_agg(to_jsonb(e) ORDER BY command_id) FROM identity_api_keys.command_effects e),
+ 'commands',(SELECT jsonb_agg(to_jsonb(c) ORDER BY command_id) FROM identity.commands c)
+)::text,'UTF8'))`
+		var before []byte
+		if err := h.f.pool.Raw().QueryRow(h.f.ctx, snapshot).Scan(&before); err != nil {
+			t.Fatal("snapshot populated revoked legacy import, lineage and custody", err)
+		}
+		base := oauthpostgres.APIKeyExchangeMigrationSource{Base: oauthpostgres.MigrationSource{Schema: "oauth_store", Version: 7000}, Schema: "oauth_store", Version: 7200}
+		history := oauthpostgres.OrganizationAPIKeyExchangeMigrationSource{Base: base, Schema: "oauth_store", Version: 7400}
+		db := stdlib.OpenDB(*h.f.pool.Raw().Config().ConnConfig)
+		defer db.Close()
+		backend, err := migrationdb.New(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		backend, err = backend.ForNamespace("oauth_server")
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner, err := migrations.NewRunner(history, backend)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for pass, expectedSteps := range []int{4, 0} {
+			applied, err := runner.Up(h.f.ctx)
+			if err != nil || len(applied.Records()) != expectedSteps {
+				t.Fatal("populated organization suffix or idempotent replay changed expected history", pass, err)
+			}
+			var after []byte
+			if err := h.f.pool.Raw().QueryRow(h.f.ctx, snapshot).Scan(&after); err != nil || !slices.Equal(before, after) {
+				t.Fatal("organization history changed revoked legacy import, lineage or original custody", pass, err)
+			}
+			if repeated, err := h.keys.Import(h.f.ctx, importRequest); err != nil || !reflect.DeepEqual(repeated, imported) {
+				t.Fatal("organization history replaced original status-only import metadata", pass, err)
+			}
+			retained, err := h.keys.Get(h.f.ctx, apikey.GetRequest{Authentication: h.manager, KeyID: importRequest.Record.ID})
+			if err != nil || !reflect.DeepEqual(retained.Record, revokedRoot) {
+				t.Fatal("organization history changed the actual revoked legacy tombstone", pass, err)
+			}
+			for _, original := range []struct {
+				request oauthpostgres.RecoveryRequest
+				result  oauthpostgres.RecoveryResult
+			}{{recovery, originalRecovery}, {childRecovery, originalChildRecovery}} {
+				if recovered, err := h.store.Recover(h.f.ctx, original.request); err != nil || recovered != original.result {
+					t.Fatal("organization history replaced exact original root or child status-only recovery", pass, err)
+				}
+			}
+			if checkAPIKeyLineage(t, h, first, importRequest.Record, 1, string(importRequest.Record.ID), oauth.APIKeyTokenType) != parent {
+				t.Fatal("organization history replaced the original legacy-root artifact", pass)
+			}
+			checkAPIKeyLineage(t, h, child, importRequest.Record, 2, parent, oauth.AccessTokenType)
+			for _, wire := range []string{firstWire, childWire} {
+				inactive, err := h.service.Introspect(h.f.ctx, oauth.IntrospectRequest{ClientID: h.client.ID, ClientAuthentication: h.basic, Token: wire})
+				if err != nil || inactive.Active || inactive.Subject != "" || inactive.ClientID != "" || inactive.Resource != "" || inactive.Scopes != nil || !inactive.ExpiresAt.IsZero() || inactive.Issuer.String() != "" {
+					t.Fatal("organization history restored revoked legacy-root authority or metadata", pass, err)
+				}
+			}
+			deniedRequest := request
+			deniedRequest.SubjectToken = childWire
+			denied, err := h.service.Token(h.f.ctx, deniedRequest)
+			deniedRequest.SubjectToken = ""
+			if err == nil || denied.AccessToken != (oauth.Token{}) || denied.RefreshToken != (oauth.Token{}) || denied.IDToken != (oauth.IDToken{}) {
+				t.Fatal("organization history permitted new custody from a revoked legacy descendant", pass)
+			}
+			if err := h.f.pool.Raw().QueryRow(h.f.ctx, snapshot).Scan(&after); err != nil || !slices.Equal(before, after) {
+				t.Fatal("post-migration legacy reads, recovery or denied delegation changed durable custody", pass, err)
+			}
+		}
+	})
 }
 
 func TestNativeLegacyAPIKeyUnknownExchangeRetainsExactRecoveryAndTimestamps(t *testing.T) {

@@ -124,7 +124,7 @@ func (g *resourceReadGate) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d p
 func (*resourceReadGate) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 func TestNativeResourceVerifyLateWithdrawalExpiryOutageAndCancellation(t *testing.T) {
-	for _, mode := range []string{"revoke", "credential", "narrow", "expiry", "outage", "cancel"} {
+	for _, mode := range []string{"revoke", "credential", "narrow", "expiry", "outage", "cancel", "freshness"} {
 		t.Run(mode, func(t *testing.T) {
 			f := passwordFixtureWithChange(t, mode == "credential")
 			if mode == "narrow" {
@@ -183,7 +183,17 @@ func TestNativeResourceVerifyLateWithdrawalExpiryOutageAndCancellation(t *testin
 					t.Fatal("generation-race access must already be read-only", err)
 				}
 			}
+			verificationClock := &resourceCacheTestClock{}
+			if mode == "freshness" {
+				// Keep the positive control strict so the marked request must
+				// first fill the separate verifier's empty cache.
+				v, err = oauthpostgres.NewResourceVerifier(pool, f.oauth, f.keys, cachedResourcePolicy(f, client, verificationClock))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			ctx, cancel := context.WithCancel(context.WithValue(f.ctx, resourceReadKey{}, true))
+			request := oauth.ResourceVerifyRequest{AccessToken: access, Scope: "identity:read"}
 			type result struct {
 				p   oauth.ResourcePrincipal
 				err error
@@ -199,8 +209,9 @@ func TestNativeResourceVerifyLateWithdrawalExpiryOutageAndCancellation(t *testin
 					<-finished
 				}
 			}()
+			beforeRead := time.Now().UTC()
 			go func() {
-				p, err := v.Verify(ctx, oauth.ResourceVerifyRequest{AccessToken: access, Scope: "identity:read"})
+				p, err := v.Verify(ctx, request)
 				finished <- result{p, err}
 			}()
 			select {
@@ -211,6 +222,7 @@ func TestNativeResourceVerifyLateWithdrawalExpiryOutageAndCancellation(t *testin
 			case <-f.ctx.Done():
 				t.Fatal("bounded late lookup gate canceled")
 			}
+			atGate := time.Now().UTC()
 			switch mode {
 			case "revoke":
 				if _, err := service.Revoke(f.ctx, oauth.RevokeRequest{ClientID: client.ID, ClientAuthentication: basic, Token: access, Network: "192.0.2.1"}); err != nil {
@@ -238,10 +250,40 @@ func TestNativeResourceVerifyLateWithdrawalExpiryOutageAndCancellation(t *testin
 				}
 			case "cancel":
 				cancel()
+			case "freshness":
+				// Hold an already-started authority read, not the fixture or
+				// client clock. A post-read twenty seconds must fail below.
+				delay := time.NewTimer(300 * time.Millisecond)
+				defer delay.Stop()
+				select {
+				case <-delay.C:
+				case <-ctx.Done():
+					t.Fatal("bounded authority delay canceled")
+				}
 			}
+			releasedAt := time.Now().UTC()
 			release()
 			out := <-finished
 			joined = true
+			if mode == "freshness" {
+				if out.err != nil || out.p.Subject() != positive.Subject() || out.p.RequireScope(request.Scope) != nil {
+					t.Fatal("delayed valid query did not yield current resource authority", out.err)
+				}
+				cutoff := out.p.ValidUntil()
+				if cutoff.Before(beforeRead.Add(20*time.Second)) || cutoff.After(atGate.Add(20*time.Second)) ||
+					!cutoff.Before(releasedAt.Add(20*time.Second)) {
+					t.Fatal("delayed read did not retain the pre-delay authority window")
+				}
+				warm, err := v.Verify(f.ctx, request)
+				if err != nil || warm.ValidUntil() != cutoff || warm.RequireScope(request.Scope) != nil {
+					t.Fatal("warm reuse reset the delayed read's evidence window", err)
+				}
+				verificationClock.at(cutoff)
+				if out.p.RequireScope(request.Scope) == nil || warm.RequireScope(request.Scope) == nil {
+					t.Fatal("a copied decision outlived the original delayed-read cutoff")
+				}
+				return
+			}
 			if mode == "outage" {
 				if _, err := f.pool.Raw().Exec(f.ctx, `ALTER SCHEMA resource_hidden RENAME TO identity`); err != nil {
 					t.Fatal("owned schema restoration failed", err)

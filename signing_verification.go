@@ -62,6 +62,10 @@ func (s *SigningService) VerificationConfigured() bool {
 // protocol must still establish exact durable issuance and current source-session
 // association before using such a hint. Cancellation never returns partial proof.
 func (s *SigningService) VerifyCompact(ctx context.Context, wire string) (VerifiedCompact, error) {
+	return s.verifyCompact(ctx, wire, idTokenPurpose)
+}
+
+func (s *SigningService) verifyCompact(ctx context.Context, wire string, purpose compactPurpose) (VerifiedCompact, error) {
 	if s == nil || ctx == nil || s.authority == nil || len(wire) == 0 || len(wire) > 16384 {
 		return VerifiedCompact{}, ErrInvalidRequest
 	}
@@ -86,7 +90,7 @@ func (s *SigningService) VerifyCompact(ctx context.Context, wire string) (Verifi
 	if err != nil || len(header) > 512 {
 		return VerifiedCompact{}, ErrInvalidRequest
 	}
-	kid, err := verificationHeader(header)
+	kid, err := verificationHeader(header, purpose)
 	if err != nil {
 		return VerifiedCompact{}, err
 	}
@@ -135,7 +139,7 @@ func (s *SigningService) VerifyCompact(ctx context.Context, wire string) (Verifi
 	return VerifiedCompact{kid: kid, payload: payload, digest: sha256.Sum256([]byte(wire)), readStarted: started}, nil
 }
 
-func verificationHeader(raw []byte) (string, error) {
+func verificationHeader(raw []byte, purpose compactPurpose) (string, error) {
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	first, err := d.Token()
 	if err != nil || first != json.Delim('{') {
@@ -158,7 +162,7 @@ func verificationHeader(raw []byte) (string, error) {
 		values[name] = value
 	}
 	last, err := d.Token()
-	if err != nil || last != json.Delim('}') || len(values) != 3 || values["alg"] != "ES256" || values["typ"] != "JWT" || !identifier(values["kid"]) {
+	if err != nil || last != json.Delim('}') || len(values) != 3 || values["alg"] != "ES256" || values["typ"] != string(purpose) || !identifier(values["kid"]) {
 		return "", ErrInvalidRequest
 	}
 	if _, err := d.Token(); err != io.EOF {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Separate the private session-access JWT signing and signature verification
+  capability from ID tokens. Both retain the existing durable signing-key
+  reservation and compromise authority; neither capability issues a grant.
+
 - Use authentication v3 for session proof assurance while retaining the
   existing v2 Basic and Bearer inputs and the original fresh-proof checks.
 

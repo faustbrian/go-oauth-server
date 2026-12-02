@@ -223,10 +223,10 @@ func (a *SigningAuthority) signLocked(input []byte, expires, now time.Time, kid 
 // cannot change the key between header creation and signature. Native grant
 // commitment, not possession of signed bytes, authorizes token delivery.
 func (a *SigningAuthority) SignCompact(ctx context.Context, claims []byte, expires time.Time) (string, error) {
-	return a.signCompact(ctx, claims, expires, "")
+	return a.signCompact(ctx, claims, expires, "", idTokenPurpose)
 }
 
-func (a *SigningAuthority) signCompact(ctx context.Context, claims []byte, expires time.Time, kid string) (string, error) {
+func (a *SigningAuthority) signCompact(ctx context.Context, claims []byte, expires time.Time, kid string, purpose compactPurpose) (string, error) {
 	if a == nil || ctx == nil || len(claims) == 0 || len(claims) > 8192 || !json.Valid(claims) || claims[0] != '{' {
 		return "", ErrInvalidRequest
 	}
@@ -242,7 +242,7 @@ func (a *SigningAuthority) signCompact(ctx context.Context, claims []byte, expir
 		Alg string `json:"alg"`
 		Typ string `json:"typ"`
 		Kid string `json:"kid"`
-	}{"ES256", "JWT", kid})
+	}{"ES256", string(purpose), kid})
 	if err != nil {
 		a.mu.Unlock()
 		return "", ErrUnavailable
@@ -387,11 +387,20 @@ func (s *SigningService) Compromise(ctx context.Context, kid string) error {
 // kid. Reservations are conservative on rollback or lost acknowledgement and
 // are never shortened; delivery still belongs to the native token transaction.
 func (s *SigningService) SignCompact(ctx context.Context, claims []byte, expires time.Time) (IDToken, string, error) {
-	if s == nil || ctx == nil || len(claims) < 1 || len(claims) > 8192 || !json.Valid(claims) || claims[0] != '{' {
-		return IDToken{}, "", ErrInvalidRequest
+	wire, kid, err := s.signReservedCompact(ctx, claims, expires, idTokenPurpose)
+	if err != nil {
+		return IDToken{}, "", err
+	}
+	token, err := ParseIDToken(wire)
+	return token, kid, err
+}
+
+func (s *SigningService) signReservedCompact(ctx context.Context, claims []byte, expires time.Time, purpose compactPurpose) (string, string, error) {
+	if s == nil || s.authority == nil || ctx == nil || len(claims) < 1 || len(claims) > 8192 || !json.Valid(claims) || claims[0] != '{' {
+		return "", "", ErrInvalidRequest
 	}
 	if err := ctx.Err(); err != nil {
-		return IDToken{}, "", err
+		return "", "", err
 	}
 	s.authority.mu.Lock()
 	kid := s.authority.active
@@ -399,20 +408,19 @@ func (s *SigningService) SignCompact(ctx context.Context, claims []byte, expires
 	available := key != nil && !key.removed && key.published
 	s.authority.mu.Unlock()
 	if !available {
-		return IDToken{}, "", ErrAccessDenied
+		return "", "", ErrAccessDenied
 	}
 	if err := s.lifecycle.ReserveSigningKey(ctx, kid, expires); err != nil {
-		return IDToken{}, "", err
+		return "", "", err
 	}
 	// Rotation may select a successor after this exact reservation. The previous
 	// published key remains eligible for that reserved window; bind its header
 	// and signature together rather than silently switching to the successor.
-	wire, err := s.authority.signCompact(ctx, claims, expires, kid)
+	wire, err := s.authority.signCompact(ctx, claims, expires, kid, purpose)
 	if err != nil {
-		return IDToken{}, "", err
+		return "", "", err
 	}
-	token, err := ParseIDToken(wire)
-	return token, kid, err
+	return wire, kid, nil
 }
 
 func (*SigningService) Format(f fmt.State, _ rune) {

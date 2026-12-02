@@ -1,0 +1,51 @@
+package oauthpostgres
+
+import (
+	"github.com/faustbrian/go-authorization/v3"
+	identity "github.com/faustbrian/go-identity"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
+	oauth "github.com/faustbrian/go-oauth-server"
+)
+
+// sessionAccessSnapshot projects the exact source already held in the issuer's
+// grant. Use this same projection when checking a verified JWT against durable
+// issuance. This does not read current authority or extend any source lifetime.
+func (s *Store) sessionAccessSnapshot(g grantRecord, subject string, grantVersion, consentVersion uint64) (sessionAccessClaims, error) {
+	original, err := sessionpg.OriginalSessionFromFields(g.Tenant, g.User, g.Source)
+	if err != nil {
+		return sessionAccessClaims{}, oauth.ErrAccessDenied
+	}
+	source, err := original.Bindings()
+	if err != nil {
+		return sessionAccessClaims{}, oauth.ErrAccessDenied
+	}
+	authority, err := source.Authority.Bindings()
+	if err != nil || authority.Organization.Present || authority.Factor.Present || authority.Passkey.Present {
+		return sessionAccessClaims{}, oauth.ErrAccessDenied
+	}
+	if g.Workload != nil || g.APIKeySource != nil || g.CreatedAt.IsZero() || g.ExpiresAt.Nanosecond() != 0 {
+		return sessionAccessClaims{}, oauth.ErrAccessDenied
+	}
+	lineage := sessionAccessClaimSource{
+		SessionID: source.SessionID, SessionVersion: source.Version,
+		FamilyID: source.FamilyID, FamilyVersion: source.FamilyVersion,
+	}
+	return sessionAccessClaims{
+		Issuer: s.config.Protocol.Issuer.String(), Environment: s.config.Protocol.Environment,
+		Audience: g.Resource, Subject: subject, TenantID: g.Tenant,
+		OwnerKind: authorization.SubjectUser, OwnerID: g.User,
+		ActorKind: authorization.SubjectUser, ActorID: identity.ActorID(g.User),
+		ClientID: g.ClientID, ClientVersion: g.ClientVersion,
+		GrantID: g.ID, GrantVersion: grantVersion,
+		ConsentID: g.ConsentID, ConsentVersion: consentVersion, ConsentGeneration: g.ConsentGeneration,
+		Root: lineage, Parent: lineage,
+		Authority: sessionAccessClaimAuthority{
+			Global: authority.Global.Version, Tenant: authority.Tenant.Version, User: authority.User.Version,
+			Identifier: authority.Identifier.Version, Credential: authority.Credential.Version,
+			Authorization: authority.Authorization.Version, Session: authority.Session.Version,
+			Family: authority.SessionFamily.Version,
+		},
+		SigningCompromiseEpoch: 1, Purpose: "session_access", IssuedAt: g.CreatedAt.Unix(),
+		ExpiresAt: g.ExpiresAt.Unix(), Scopes: g.Scopes,
+	}, nil
+}

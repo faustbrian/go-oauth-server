@@ -39,14 +39,15 @@ type preparedOutput struct {
 	Generation        uint64
 	Input             phaseInput
 	Artifacts         []generatedArtifact
-	IDToken           string              `json:",omitempty"`
-	Subject           string              `json:",omitempty"`
-	SigningKeyID      string              `json:",omitempty"`
-	ClientSecret      string              `json:",omitempty"`
-	ClientDigest      []byte              `json:",omitempty"`
-	EndSessionCommand identity.CommandID  `json:",omitempty"`
-	DeviceCodes       *devicePreparation  `json:",omitempty"`
-	SessionProof      *storedSessionProof `json:",omitempty"`
+	IDToken           string                 `json:",omitempty"`
+	Subject           string                 `json:",omitempty"`
+	SigningKeyID      string                 `json:",omitempty"`
+	ClientSecret      string                 `json:",omitempty"`
+	ClientDigest      []byte                 `json:",omitempty"`
+	EndSessionCommand identity.CommandID     `json:",omitempty"`
+	DeviceCodes       *devicePreparation     `json:",omitempty"`
+	SessionProof      *storedSessionProof    `json:",omitempty"`
+	SessionAccess     *sessionAccessIssuance `json:",omitempty"`
 }
 
 // Generated credentials exist only in invocation memory or the existing
@@ -82,6 +83,7 @@ type phase struct {
 	deviceCodes       *devicePreparation
 	apiKeyObservation *apiKeyCurrentAuthority
 	sessionProof      *sessionProofPhase
+	sessionAccess     *sessionAccessPhase
 }
 
 var _ kernel.FeaturePreparationContributor = (*phase)(nil)
@@ -115,6 +117,9 @@ func (p *phase) operation(name string) identity.FeatureOperation {
 	}
 	if name == sessionAccessProofOperation {
 		return sessionProofOperation()
+	}
+	if name == sessionAccessOperationID {
+		return sessionAccessOperation()
 	}
 	if p.input.Grant.Workload != nil {
 		return workloadOperation(name)
@@ -163,6 +168,9 @@ func (p *phase) FeatureOperations() []identity.FeatureOperation {
 	if p.sessionProof != nil {
 		operations = append(operations, sessionProofOperation())
 	}
+	if p.sessionAccess != nil {
+		operations = append(operations, sessionAccessOperation())
+	}
 	return operations
 }
 func (p *phase) registration() kernel.FeatureRegistration {
@@ -179,6 +187,8 @@ func (p *phase) auditActions() []string {
 	switch p.input.Transition {
 	case prepareSessionAccessProof:
 		return []string{"identity.oauth_server.authorize"}
+	case issueSessionAccess:
+		return []string{"identity.oauth_server.exchange_session"}
 	case endSession:
 		return []string{"identity.oauth_server.end_session"}
 	case createManagedClient:
@@ -225,6 +235,8 @@ func (p *phase) lifecycle() kernel.LifecyclePlan {
 	switch p.input.Transition {
 	case prepareSessionAccessProof:
 		event = sessionAccessProofEvent
+	case issueSessionAccess:
+		event = "grant.created.v1"
 	case endSession:
 		original, _ := sessionpg.OriginalSessionFromFields(p.input.Grant.Tenant, p.input.Grant.User, p.input.Grant.Source)
 		bindings, _ := original.Bindings()
@@ -581,6 +593,9 @@ func (p *phase) buildCommand() error {
 		issuer := p.sessionProof.owner.config.Capabilities.Descriptor()
 		p.declaration.Contributors = slices.DeleteFunc(slices.Clone(p.declaration.Contributors), func(d kernel.ContributorDescriptor) bool { return d == issuer })
 	}
+	if p.sessionAccess != nil {
+		p.declaration.Capability = &p.sessionAccess.plan
+	}
 	p.plan, err = p.coordinator.PrepareFeaturePreparationPlan(command, p.declaration)
 	return err
 }
@@ -663,7 +678,7 @@ func (p *phase) AdmitFeaturePreparation(ctx context.Context, w kernel.Work, c id
 	return p.checkArtifactExpiry(ctx, w)
 }
 func (p *phase) browserRequired() bool {
-	return p.sessionProof != nil || p.input.ClientChange != nil && !p.registering() || p.input.Transition == endSession || p.input.Transition == createInteraction || p.input.Transition == approveInteraction || p.input.Transition == denyInteraction || p.input.Transition == deleteConsent || p.input.Transition == narrowConsent || p.input.Transition == approveDevice || p.input.Transition == denyDevice
+	return p.sessionProof != nil || p.sessionAccess != nil || p.input.ClientChange != nil && !p.registering() || p.input.Transition == endSession || p.input.Transition == createInteraction || p.input.Transition == approveInteraction || p.input.Transition == denyInteraction || p.input.Transition == deleteConsent || p.input.Transition == narrowConsent || p.input.Transition == approveDevice || p.input.Transition == denyDevice
 }
 func (p *phase) issuing() bool {
 	return p.input.Transition == createInteraction || p.input.Transition == approveInteraction || p.input.Transition == exchangeCode || p.input.Transition == rotateRefresh || p.input.Transition == createWorkload || p.exchanging() || p.input.Transition == createDevice || p.input.Transition == approveDevice || p.input.Device != nil && p.input.Device.Condition == oauth.DeviceSucceeded
@@ -786,7 +801,10 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 		return identity.ForbiddenError{}
 	}
 	if p.sessionProof != nil {
-		return p.requireSessionProofConsent(ctx, w)
+		return p.requireSessionProofConsent(ctx, w, p.sessionProof.consentVersion, p.sessionProof.consentDeadline)
+	}
+	if p.sessionAccess != nil {
+		return p.requireSessionProofConsent(ctx, w, p.sessionAccess.consentVersion, p.sessionAccess.consentDeadline)
 	}
 	if i.ClientChange != nil {
 		if p.clientManagement == nil || p.clientManagement.ValidateAt(now) != nil {
@@ -1087,6 +1105,13 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 		}
 		defer out.SessionProof.release()
 	}
+	if p.sessionAccess != nil {
+		var err error
+		out.SessionAccess, err = p.generateSessionAccess(ctx, generation)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if i.Device != nil && i.Device.Action == oauth.DeviceIssue {
 		if p.deviceCodes == nil || p.device == nil {
 			return nil, identity.ForbiddenError{}
@@ -1285,6 +1310,10 @@ func (p *phase) restore(ctx context.Context, generation uint64, wire []byte, ini
 		return identity.ForbiddenError{}
 	}
 	if (out.SessionProof != nil) != (p.sessionProof != nil) {
+		out.SessionProof.release()
+		return identity.ForbiddenError{}
+	}
+	if (out.SessionAccess != nil) != (p.sessionAccess != nil) || out.SessionAccess != nil && !p.sessionAccess.validIssuance(*out.SessionAccess) {
 		out.SessionProof.release()
 		return identity.ForbiddenError{}
 	}
@@ -1527,6 +1556,14 @@ func (p *phase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identit
 			return err
 		}
 	}
+	if p.sessionAccess != nil {
+		if p.output.SessionAccess == nil {
+			return identity.ForbiddenError{}
+		}
+		if err := p.store.requireSessionAccessSigning(ctx, w, p.input.Grant.ExpiresAt, p.output.SessionAccess.Kid); err != nil {
+			return err
+		}
+	}
 	// Source/grant/consent and signing fences can wait. Sample authoritative
 	// expiry after all of them, including continuations without an ID token.
 	return p.checkArtifactExpiry(ctx, w)
@@ -1537,13 +1574,16 @@ func (p *phase) checkArtifactExpiry(ctx context.Context, w kernel.Work) error {
 	if err != nil {
 		return err
 	}
-	if p.sessionProof != nil {
+	if p.sessionProof != nil || p.sessionAccess != nil {
 		local := p.store.now()
 		life, err := privateProofLifetime(p.observation, now)
 		if err != nil || p.input.Grant.ExpiresAt.After(life.ExpiresAt) || !now.Before(p.input.ObservationUntil) ||
 			!local.Before(p.input.ObservationUntil) || !now.Before(p.input.Grant.ExpiresAt) || !local.Before(p.input.Grant.ExpiresAt) {
 			return identity.ForbiddenError{}
 		}
+	}
+	if p.sessionAccess != nil && (!now.Before(p.sessionAccess.plan.ExpiresAt) || !p.store.now().Before(p.sessionAccess.plan.ExpiresAt)) {
+		return identity.ForbiddenError{}
 	}
 	// The consent-root lock may wait after the original source check. Neither
 	// that wait nor a second primary read can renew sensitive proof or admission.

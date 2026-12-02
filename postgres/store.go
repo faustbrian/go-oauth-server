@@ -55,6 +55,7 @@ const (
 	createAPIKeyGrant
 	exchangeAPIKeyAccess
 	prepareSessionAccessProof
+	issueSessionAccess
 )
 
 type grantRecord struct {
@@ -710,6 +711,9 @@ func (p *phase) bind(id identity.CommandID, operation, record string) {
 	}
 	if operation == sessionAccessProofOperation {
 		p.input.Binding.SchemaID = sessionProofOperation().SchemaID
+	}
+	if operation == sessionAccessOperationID {
+		p.input.Binding.SchemaID = sessionAccessOperation().SchemaID
 	}
 	if g.Workload != nil {
 		p.input.Binding.AnonymousFlowID = g.ID

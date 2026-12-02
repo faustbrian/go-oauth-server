@@ -14,6 +14,15 @@ import (
 )
 
 func (p *phase) mutate(ctx context.Context, w kernel.Work) error {
+	if p.input.Transition == issueSessionAccess {
+		if p.sessionAccess == nil || p.output.SessionAccess == nil {
+			return identity.ForbiddenError{}
+		}
+		if err := p.store.insertSessionAccessGrant(ctx, w, p.input.Grant, *p.output.SessionAccess); err != nil {
+			return err
+		}
+		return p.recordGrantEffect(ctx, w)
+	}
 	if p.input.Device != nil {
 		return p.mutateDevice(ctx, w)
 	}
@@ -254,9 +263,16 @@ func (p *phase) mutateOAuth(ctx context.Context, w kernel.Work) error {
 	if err := p.persistIssuedHint(ctx, w); err != nil {
 		return err
 	}
+	return p.recordGrantEffect(ctx, w)
+}
+
+func (p *phase) recordGrantEffect(ctx context.Context, w kernel.Work) error {
+	binding := p.input.Binding
 	life := p.lifecycle()
-	digest := effectDigest(i.Binding, p.registration(), life)
-	n, err := w.Exec(ctx, `INSERT INTO `+s+`.effects(tenant_id,command_id,operation_id,record_id,grant_id,before_version,after_version,binding_digest) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8)`, string(g.Tenant), string(i.Binding.CommandID), i.Binding.OperationID, i.Binding.RecordID, g.ID, strconv.FormatUint(life.BeforeVersion, 10), strconv.FormatUint(life.AfterVersion, 10), digest[:])
+	digest := effectDigest(binding, p.registration(), life)
+	n, err := w.Exec(ctx, `INSERT INTO `+p.store.schema+`.effects(tenant_id,command_id,operation_id,record_id,grant_id,before_version,after_version,binding_digest) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8)`,
+		string(binding.TenantID), string(binding.CommandID), binding.OperationID, binding.RecordID, p.input.Grant.ID,
+		strconv.FormatUint(life.BeforeVersion, 10), strconv.FormatUint(life.AfterVersion, 10), digest[:])
 	if err != nil {
 		return err
 	}

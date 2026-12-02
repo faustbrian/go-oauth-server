@@ -1180,6 +1180,21 @@ a deadline must be explicitly renewed. A retry or unknown completion returns no 
 Preparation does not create an access grant, select an HTTP route, or modify
 the standard token exchange.
 
+After installing `SessionAccessMigrationSource`, compose
+`NewSessionAccessService` with that proof owner, the existing issuer's signing
+authority, and independent subject and digest keys. Keep the subject key stable
+and retain digest key versions until their grants have expired. `SessionToken`
+requires the same current browser and CSRF proof, the prepared command and
+grant identifiers, and a request key scoped to the exchange. Its caller policy
+must authorize `identity.oauth-server.session-token` for request admission and
+the authenticated user.
+
+The first known commit returns one reveal-once private JWT. Its grant and
+keyed commitment are stored with the proof use; the JWT itself is not stored.
+Retry the same request key and original proof bytes to reconcile an unknown
+outcome without receiving another JWT. This native operation does not enable
+an HTTP route or issue access or refresh tokens through the standard endpoint.
+
 ## Verification and ownership
 
 Integration tests are explicitly tagged `integration,oauthflow`; the base

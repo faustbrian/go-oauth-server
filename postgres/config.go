@@ -459,6 +459,9 @@ func (s *Store) coordinator(p *phase) error {
 	if p.sessionProof != nil {
 		contributors = append(contributors, p.sessionProof.owner.config.Capabilities)
 	}
+	if p.sessionAccess != nil {
+		contributors = append(contributors, p.sessionAccess.participant)
+	}
 	registry, err := kernel.NewContributorRegistry(contributors)
 	if err != nil {
 		return oauth.ErrInvalidRequest

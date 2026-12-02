@@ -155,15 +155,16 @@ func privateProofServiceFixture(t *testing.T, fixture authenticatedPasswordFixtu
 type privateProofFixturePolicy struct{ baselineEvaluator }
 
 func (e *privateProofFixturePolicy) Evaluate(ctx context.Context, r authorization.Request) (authorization.Decision, error) {
-	const op = "identity.oauth-server.session-token-prepare"
 	if r.Tenant == baselineTenant && r.Subject.Kind == authorization.SubjectUser && r.Subject.ID != "" {
-		request := r.Action == op && r.Resource.Type == "identity.request-admission" && r.Resource.ID == op
-		self := (r.Action == op || r.Action == op+".recover") && r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)
-		if request || self {
-			if err := ctx.Err(); err != nil {
-				return authorization.Decision{}, err
+		for _, op := range []authorization.Action{"identity.oauth-server.session-token-prepare", "identity.oauth-server.session-token"} {
+			request := r.Action == op && r.Resource.Type == "identity.request-admission" && r.Resource.ID == authorization.ResourceID(op)
+			self := (r.Action == op || r.Action == op+".recover") && r.Resource.Type == "identity.user" && r.Resource.ID == authorization.ResourceID(r.Subject.ID)
+			if request || self {
+				if err := ctx.Err(); err != nil {
+					return authorization.Decision{}, err
+				}
+				return authorization.Decision{Outcome: authorization.Allow}, nil
 			}
-			return authorization.Decision{Outcome: authorization.Allow}, nil
 		}
 	}
 	return e.baselineEvaluator.Evaluate(ctx, r)

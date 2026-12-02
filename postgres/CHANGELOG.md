@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Consume the private session proof and create its signed access grant in one
+  native command. Keep only the keyed JWT commitment, never redisclose the
+  bearer on retry, and leave the standard OAuth token endpoint unchanged.
+
 - Prepare one short-lived private session access proof from a current browser
   session and committed consent. Replay and unknown completion return no proof.
 

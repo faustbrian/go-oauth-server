@@ -188,6 +188,70 @@ func sessionProofOperation() identity.FeatureOperation {
 		SchemaID: sessionAccessProofOperation + ".native-session-access-proof-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 }
 
+type sessionAccessBrowser struct {
+	observed        session.GetResult
+	client          oauth.Client
+	grant           grantRecord
+	consentVersion  uint64
+	consentDeadline time.Time
+	scopeDigest     [32]byte
+}
+
+// readBrowser binds the same current browser, consent and scope for proof
+// preparation and exchange. Each caller still keeps its original observation
+// and repeats the owning fences inside its separate coordinator command.
+func (s *SessionAccessProofService) readBrowser(ctx context.Context, r SessionAccessProofRequest, ttl time.Duration) (sessionAccessBrowser, error) {
+	var result sessionAccessBrowser
+	st := s.store
+	observed, err := st.recoverySession(ctx, RecoveryRequest{TenantID: r.TenantID, Session: r.Session})
+	if err != nil {
+		return result, publicError(ctx, err, oauth.ErrAccessDenied)
+	}
+	now := st.now()
+	lifetime, err := privateProofLifetime(observed, now)
+	if err != nil {
+		return result, err
+	}
+	browser, err := observed.Session.Bindings()
+	if err != nil || browser.TenantID != r.TenantID || !st.validPrivateProofCSRF(observed.Session, r.CSRF) {
+		return result, oauth.ErrAccessDenied
+	}
+	client, err := st.checkedClient(ctx, s.client)
+	if err != nil {
+		return result, publicError(ctx, err, oauth.ErrAccessDenied)
+	}
+	source, err := sessionpg.OriginalSessionFields(observed.Session)
+	if err != nil {
+		return result, oauth.ErrAccessDenied
+	}
+	consent, consentDeadline, err := st.sessionProofConsent(ctx, r.TenantID, browser.UserID, client, s.config.Scopes)
+	if err != nil {
+		return result, err
+	}
+	expires := now.Truncate(time.Second).Add(ttl)
+	if lifetime.ExpiresAt.Before(expires) {
+		expires = lifetime.ExpiresAt
+	}
+	if !consentDeadline.IsZero() && consentDeadline.Before(expires) {
+		expires = consentDeadline
+	}
+	// PostgreSQL instants may use the driver's location. Both signed formats
+	// use whole UTC seconds; rounding down never extends either owner.
+	expires = expires.UTC().Truncate(time.Second)
+	if !expires.After(now) {
+		return result, oauth.ErrAccessDenied
+	}
+	grant := grantRecord{Tenant: r.TenantID, User: browser.UserID, ClientID: client.ID, ClientVersion: client.Version,
+		ClientFingerprint: clientFingerprint(client), Source: source, Scopes: s.config.Scopes, Resource: s.config.Resource,
+		ConsentID: consent.ID, ConsentGeneration: consent.Generation, CreatedAt: now, ExpiresAt: expires}
+	digest, err := st.sessionAccessScopeDigest(grant, consent.Version, nil)
+	if err != nil {
+		return result, err
+	}
+	return sessionAccessBrowser{observed: observed, client: client, grant: grant, consentVersion: consent.Version,
+		consentDeadline: consentDeadline, scopeDigest: digest}, nil
+}
+
 // Prepare checks fresh current session, selected client/consent and CSRF before
 // staging an encrypted original proof. The capability issuer records issuance
 // inside the existing command Work; no access grant or bearer is created here.
@@ -207,65 +271,24 @@ func (s *SessionAccessProofService) Prepare(ctx context.Context, r SessionAccess
 		return out, err
 	}
 	defer stop()
-	observed, err := st.recoverySession(ctx, RecoveryRequest{TenantID: r.TenantID, Session: r.Session})
-	if err != nil {
-		return out, publicError(ctx, err, oauth.ErrAccessDenied)
-	}
-	now := st.now()
-	lifetime, err := privateProofLifetime(observed, now)
+	browser, err := s.readBrowser(ctx, r, s.config.Lifetime)
 	if err != nil {
 		return out, err
 	}
-	browser, err := observed.Session.Bindings()
-	if err != nil || browser.TenantID != r.TenantID || !st.validPrivateProofCSRF(observed.Session, r.CSRF) {
-		return out, oauth.ErrAccessDenied
-	}
-	client, err := st.checkedClient(ctx, s.client)
-	if err != nil {
-		return out, publicError(ctx, err, oauth.ErrAccessDenied)
-	}
-	source, err := sessionpg.OriginalSessionFields(observed.Session)
-	if err != nil {
-		return out, oauth.ErrAccessDenied
-	}
-	consent, consentDeadline, err := st.sessionProofConsent(ctx, r.TenantID, browser.UserID, client, s.config.Scopes)
-	if err != nil {
-		return out, err
-	}
-	expires := now.Truncate(time.Second).Add(s.config.Lifetime)
-	if lifetime.ExpiresAt.Before(expires) {
-		expires = lifetime.ExpiresAt
-	}
-	if !consentDeadline.IsZero() && consentDeadline.Before(expires) {
-		expires = consentDeadline
-	}
-	// PostgreSQL instants may use the driver's location. Capability custody
-	// requires whole UTC seconds; rounding down never extends either owner.
-	expires = expires.UTC().Truncate(time.Second)
-	if !expires.After(now) {
-		return out, oauth.ErrAccessDenied
-	}
-	grant := grantRecord{Tenant: r.TenantID, User: browser.UserID, ClientID: client.ID, ClientVersion: client.Version,
-		ClientFingerprint: clientFingerprint(client), Source: source, Scopes: s.config.Scopes, Resource: s.config.Resource,
-		ConsentID: consent.ID, ConsentGeneration: consent.Generation, CreatedAt: now, ExpiresAt: expires}
-	digest, err := st.sessionAccessScopeDigest(grant, consent.Version, nil)
-	if err != nil {
-		return out, err
-	}
-	intentDigest := st.intent("oauth-session-proof-request-v1", string(digest[:]), r.Origin, r.Network)
+	intentDigest := st.intent("oauth-session-proof-request-v1", string(browser.scopeDigest[:]), r.Origin, r.Network)
 	intent, err := identity.NewRequestIntent([]identity.FeatureField{{Name: "oauth.session-proof-intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: intentDigest[:]}}})
 	if err != nil {
 		return out, err
 	}
-	p := &phase{store: st, client: client, browser: r.Session, csrf: r.CSRF, observation: observed,
-		sessionProof: &sessionProofPhase{owner: s, consentVersion: consent.Version, consentDeadline: consentDeadline, scopeDigest: digest},
-		input: phaseInput{Schema: 1, Configuration: st.identity, Transition: prepareSessionAccessProof, Grant: grant,
-			Scopes: s.config.Scopes, CreatedAt: now, ObservationUntil: observed.ValidUntil(), Intent: intentDigest, Network: r.Network}}
+	p := &phase{store: st, client: browser.client, browser: r.Session, csrf: r.CSRF, observation: browser.observed,
+		sessionProof: &sessionProofPhase{owner: s, consentVersion: browser.consentVersion, consentDeadline: browser.consentDeadline, scopeDigest: browser.scopeDigest},
+		input: phaseInput{Schema: 1, Configuration: st.identity, Transition: prepareSessionAccessProof, Grant: browser.grant,
+			Scopes: s.config.Scopes, CreatedAt: browser.grant.CreatedAt, ObservationUntil: browser.observed.ValidUntil(), Intent: intentDigest, Network: r.Network}}
 	p.bind("", sessionAccessProofOperation, "")
 	if err := st.coordinator(p); err != nil {
 		return out, err
 	}
-	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(browser.UserID), ActorKind: authorization.SubjectUser, Method: "POST", RouteID: sessionAccessProofOperation}
+	scope := kernel.RequestKeyScope{TenantID: r.TenantID, ActorID: identity.ActorID(browser.grant.User), ActorKind: authorization.SubjectUser, Method: "POST", RouteID: sessionAccessProofOperation}
 	caller := p.caller()
 	caller.Request.Resource = authorization.Resource{Type: "identity.request-admission", ID: authorization.ResourceID(scope.RouteID)}
 	admission, err := p.coordinator.ResolveRequestKey(ctx, scope, r.RequestKey, intent, caller)
@@ -372,7 +395,7 @@ func (s *Store) sessionProofConsent(ctx context.Context, tenant identity.TenantI
 	return record, time.Time{}, nil
 }
 
-func (p *phase) requireSessionProofConsent(ctx context.Context, w kernel.Work) error {
+func (p *phase) requireSessionProofConsent(ctx context.Context, w kernel.Work, consentVersion uint64, consentDeadline time.Time) error {
 	g := p.input.Grant
 	ttl := p.store.config.ConsentReuseTTL
 	approvalTimes := `,NULL::timestamptz,NULL::timestamptz`
@@ -399,7 +422,7 @@ WHERE consent_id=$1 AND tenant_id=$2 AND user_id=$3 AND client_id=$4 FOR SHARE`,
 	}
 	rows.Close()
 	var scopes []string
-	if decodeJSON(scopeWire, &scopes) != nil || state != "active" || version != strconv.FormatUint(p.sessionProof.consentVersion, 10) ||
+	if decodeJSON(scopeWire, &scopes) != nil || state != "active" || version != strconv.FormatUint(consentVersion, 10) ||
 		generation != strconv.FormatUint(g.ConsentGeneration, 10) || clientVersion != strconv.FormatUint(g.ClientVersion, 10) ||
 		!slices.Equal(fingerprint, g.ClientFingerprint[:]) || !scopeSubset(g.Scopes, scopes) {
 		return identity.ForbiddenError{}
@@ -411,7 +434,7 @@ WHERE consent_id=$1 AND tenant_id=$2 AND user_id=$3 AND client_id=$4 FOR SHARE`,
 		if err != nil {
 			return err
 		}
-		if granted == nil || expiry == nil || !expiry.Equal(p.sessionProof.consentDeadline) ||
+		if granted == nil || expiry == nil || !expiry.Equal(consentDeadline) ||
 			!expiry.After(*granted) || expiry.After(granted.Add(ttl)) || now.Before(*granted) ||
 			!now.Before(*expiry) || !p.store.now().Before(*expiry) || g.ExpiresAt.After(*expiry) {
 			return identity.ForbiddenError{}

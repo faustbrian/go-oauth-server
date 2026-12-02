@@ -1205,6 +1205,32 @@ matching scope decision until its existing deadline, at most 20 seconds after
 the first authoritative read. Copying that principal cannot extend the window.
 Missing, expired, revoked or unverifiable authority does not admit a request.
 
+### Optional HTTPS session-token route
+
+Select `github.com/faustbrian/go-identity/http/oauthserver/base` and register
+`NewSessionTokenFeature` with the ordinary identity HTTP builder. Supply the
+same native cookie session service, its exact HTTPS tenant origin, and a
+strict keyed rate store with its atomic history installed. Adapt the feature's
+typed exchange input directly to `SessionAccessService.SessionToken`: forward
+the resolved tenant, client IP and origin, the original cookie, CSRF token and
+idempotency key, and the prepared proof, command ID and grant ID. Do not select
+audience, user, client, or scopes from browser input.
+
+The selected route is `POST /v1/oauth-server/session-token`. It does not add
+a grant or metadata to `/oauth2/token`. Unselected deployments have no private
+route or OpenAPI operation. To reproduce the native/HTTPS journey, set the
+disposable PostgreSQL environment below and run:
+
+```sh
+GOWORK=off go test -mod=readonly -race -tags=integration,oauthflow \
+  -run '^TestNativeSessionAccessHTTPCommitsJWTOnceAndRetriesOnlyMetadata$' .
+```
+
+The test obtains the browser cookie through the real password flow and uses
+the public native proof, consent, signing and verification owners. It checks
+a first response with a usable JWT and a retry carrying only completion. The
+route is a selectable consumer feature, not part of Reference's default graph.
+
 ## Verification and ownership
 
 Integration tests are explicitly tagged `integration,oauthflow`; the base

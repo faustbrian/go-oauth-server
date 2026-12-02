@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,8 @@ func TestNativeSessionAccessExchangeCommitsJWTOnceAndReplaysOnlyMetadata(t *test
 	const lifetime = 30 * time.Second
 	fault := &oauthCommitFault{}
 	f := passwordFixture(t, fault)
+	issuerClock := &sessionAccessFixtureClock{}
+	f.oauth.Protocol.Clock = issuerClock
 	f.oauth.ConsentManagement = true
 	configurePrivateProofFixturePolicy(t, &f)
 	base := oauthpostgres.MigrationSource{Schema: "oauth_store", Version: 7000}
@@ -183,6 +186,71 @@ func TestNativeSessionAccessExchangeCommitsJWTOnceAndReplaysOnlyMetadata(t *test
 			t.Fatal("lost response recovery consumed or issued again")
 		}
 	})
+
+	t.Run("resource verification retains the original cutoff", func(t *testing.T) {
+		checkSessionAccessResourceRevocation(t, f, owner, issuerClock, wire, issued.ExpiresAt)
+	})
+}
+
+type sessionAccessFixtureClock struct{ fixed atomic.Pointer[time.Time] }
+
+func (c *sessionAccessFixtureClock) Now() time.Time {
+	if now := c.fixed.Load(); now != nil {
+		return *now
+	}
+	return time.Now().UTC()
+}
+
+func checkSessionAccessResourceRevocation(t *testing.T, f authenticatedPasswordFixture, owner *oauthpostgres.SessionAccessService,
+	issuerClock *sessionAccessFixtureClock, wire string, expiry time.Time) {
+	t.Helper()
+	scopes, err := oauth.NewScopeCatalog([]string{"identity:read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := oauth.ResourceVerificationConfig{Issuer: f.oauth.Protocol.Issuer, Environment: f.oauth.Protocol.Environment,
+		TenantID: f.tenant, ClientID: "public-web", ClientVersion: 1, Resource: f.oauth.Protocol.Resource,
+		Scopes: scopes, MaximumDuration: 4 * time.Second}
+	uncached, err := oauthpostgres.NewSessionAccessResourceVerifier(owner, policy)
+	if err != nil {
+		t.Fatal("compose direct private resource authority", err)
+	}
+	policy.Cache = oauth.ResourceCachePolicy{Capacity: 2, ClockUncertainty: time.Second, DecisionRaceBudget: time.Second}
+	cached, err := oauthpostgres.NewSessionAccessResourceVerifier(owner, policy)
+	if err != nil {
+		t.Fatal("compose bounded private resource cache", err)
+	}
+	request := oauth.ResourceVerifyRequest{AccessToken: wire, Scope: "identity:read"}
+	start := issuerClock.Now().Truncate(time.Microsecond)
+	issuerClock.fixed.Store(&start)
+	principal, err := cached.Verify(f.ctx, request)
+	if err != nil || principal.TenantID() != f.tenant || principal.Subject() == "" || principal.RequireScope(request.Scope) != nil ||
+		principal.ValidUntil().After(start.Add(20*time.Second)) || !principal.ValidUntil().Before(expiry) {
+		t.Fatal("unexpired JWT did not produce bounded current resource authority", err)
+	}
+	if _, err := uncached.Verify(f.ctx, oauth.ResourceVerifyRequest{AccessToken: "not-a-compact-jwt", Scope: request.Scope}); !errors.Is(err, oauth.ErrInvalidResourceToken) {
+		t.Fatal("private verifier accepted an unrelated token format", err)
+	}
+
+	f.signOut()
+	if fresh, err := uncached.Verify(f.ctx, request); !errors.Is(err, oauth.ErrInvalidResourceToken) || fresh.Subject() != "" {
+		t.Fatal("primary resource check accepted a JWT from the revoked session", err)
+	}
+	warm, err := cached.Verify(f.ctx, request)
+	if err != nil || warm.ValidUntil() != principal.ValidUntil() || warm.RequireScope(request.Scope) != nil {
+		t.Fatal("warm evidence reread the revoked source or changed its original cutoff", err)
+	}
+	cutoff := principal.ValidUntil()
+	issuerClock.fixed.Store(&cutoff)
+	if !issuerClock.Now().Before(expiry) {
+		t.Fatal("the test crossed JWT expiry as well as current-authority evidence expiry")
+	}
+	if warm.RequireScope(request.Scope) == nil {
+		t.Fatal("copied private resource authority survived its original cutoff")
+	}
+	if expired, err := cached.Verify(f.ctx, request); !errors.Is(err, oauth.ErrInvalidResourceToken) || expired.Subject() != "" {
+		t.Fatal("expired private evidence was reused or renewed after sign-out", err)
+	}
 }
 
 func assertNoSessionAccessDelivery(t *testing.T, result oauthpostgres.SessionTokenResult) {

@@ -1195,6 +1195,16 @@ Retry the same request key and original proof bytes to reconcile an unknown
 outcome without receiving another JWT. This native operation does not enable
 an HTTP route or issue access or refresh tokens through the standard endpoint.
 
+Select `NewSessionAccessResourceVerifier` with the same service and trusted
+tenant, client version, resource and scope policy. Verification accepts only
+the private compact JWT, then checks the exact stored issuance, original
+session and family, current account authority, consent, client and signing key.
+It uses the issuer's clock. In the default uncached mode, each call performs
+current primary reads. An explicitly configured cache reuses only the original
+matching scope decision until its existing deadline, at most 20 seconds after
+the first authoritative read. Copying that principal cannot extend the window.
+Missing, expired, revoked or unverifiable authority does not admit a request.
+
 ## Verification and ownership
 
 Integration tests are explicitly tagged `integration,oauthflow`; the base

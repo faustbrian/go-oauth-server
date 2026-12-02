@@ -260,7 +260,7 @@ func organizationAPIKeyExchangeFixtureObserved(t *testing.T, trace *apiKeySQLTra
 	if result, err := owner.Execute(h.f.ctx, add); err != nil || result.Receipt.Outcome != identity.CommitOutcomeCommitted {
 		t.Fatal("admit genuine second owner", err)
 	}
-	h.keys, err = apikeypg.NewOrganizationService(h.f.pool, sourceConfig, repository)
+	h.keys, err = apikeypg.NewOrganizationService(h.f.pool, sourceConfig, repository.CredentialAuthority())
 	if err != nil {
 		t.Fatal(err)
 	}

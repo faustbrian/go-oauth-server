@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep the base issuer free of identity password workflows by consuming the
+  dedicated native organization credential authority. A standalone example
+  exercises workload issuance, introspection and revocation without device,
+  Reference, social login, enterprise federation or SCIM.
+
 - Move experimental native device configuration, storage, and migration
   sources to `postgres/device`. Replace `store.DeviceStore(config)` with
   `devicepostgres.NewStore(store, config)`; use `devicepostgres.Config`,

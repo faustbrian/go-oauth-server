@@ -66,7 +66,7 @@ func (s *SigningService) VerifyCompact(ctx context.Context, wire string) (Verifi
 }
 
 func (s *SigningService) verifyCompact(ctx context.Context, wire string, purpose compactPurpose) (VerifiedCompact, error) {
-	if s == nil || ctx == nil || s.authority == nil || len(wire) == 0 || len(wire) > 16384 {
+	if s == nil || ctx == nil || s.authority == nil || len(wire) == 0 || len(wire) > maximumCompactJWTBytes {
 		return VerifiedCompact{}, ErrInvalidRequest
 	}
 	if err := ctx.Err(); err != nil {

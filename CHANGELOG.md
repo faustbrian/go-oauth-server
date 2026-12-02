@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an opt-in resource verifier for a native private session JWT reader.
+  It keeps the original evidence deadline and the ordinary opaque verifier's
+  wire limit unchanged.
+
 - Expose the private session JWT's exact digest without spending its reveal
   permission, so the issuer can persist a keyed commitment before delivery.
 

@@ -10,8 +10,9 @@ import (
 type compactPurpose string
 
 const (
-	idTokenPurpose       compactPurpose = "JWT"
-	sessionAccessPurpose compactPurpose = "golib-session-access+jwt"
+	idTokenPurpose         compactPurpose = "JWT"
+	sessionAccessPurpose   compactPurpose = "golib-session-access+jwt"
+	maximumCompactJWTBytes                = 16384
 )
 
 // SessionAccessJWT is reveal-once custody of a signed JWT for the private

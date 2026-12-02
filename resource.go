@@ -88,9 +88,10 @@ type ResourceAccessReader interface {
 // ResourceVerifier freezes policy and composition independently of protocol
 // Service and RFC7662 metadata disclosure. It owns no pool or background work.
 type ResourceVerifier struct {
-	config ResourceVerificationConfig
-	reader ResourceAccessReader
-	cache  *resourceDecisionCache[ResourcePrincipal]
+	config    ResourceVerificationConfig
+	reader    ResourceAccessReader
+	cache     *resourceDecisionCache[ResourcePrincipal]
+	wireLimit int
 }
 
 func (*ResourceVerifier) Format(f fmt.State, _ rune) {
@@ -100,6 +101,10 @@ func (*ResourceVerifier) Format(f fmt.State, _ rune) {
 // NewResourceVerifier freezes trusted reader policy. Applications normally use
 // the native constructor rather than implementing missing authority themselves.
 func NewResourceVerifier(c ResourceVerificationConfig, r ResourceAccessReader) (*ResourceVerifier, error) {
+	return newResourceVerifier(c, r, 2048)
+}
+
+func newResourceVerifier(c ResourceVerificationConfig, r ResourceAccessReader, wireLimit int) (*ResourceVerifier, error) {
 	owned, err := c.Validated()
 	if err != nil || nilDependency(r) {
 		return nil, ErrInvalidRequest
@@ -108,7 +113,7 @@ func NewResourceVerifier(c ResourceVerificationConfig, r ResourceAccessReader) (
 	if err != nil {
 		return nil, err
 	}
-	return &ResourceVerifier{config: owned, reader: r, cache: cache}, nil
+	return &ResourceVerifier{config: owned, reader: r, cache: cache, wireLimit: wireLimit}, nil
 }
 
 // ResourcePrincipal is an opaque, scope-bound result of one completed access
@@ -179,7 +184,7 @@ func (v *ResourceVerifier) Verify(ctx context.Context, r ResourceVerifyRequest) 
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
-	if !visible(r.AccessToken, 2048) {
+	if !visible(r.AccessToken, v.wireLimit) {
 		return out, ErrInvalidResourceToken
 	}
 	if len(r.Scope) > 128 || !v.config.Scopes.Contains(r.Scope) {

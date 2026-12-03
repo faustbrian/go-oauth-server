@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add opt-in staged portable consent capture through the original tracked
+  subject Work and exact checkpoint. Require actual nullable-expiry history
+  and a complete tracked writer cohort; preserve all retained active/revoked
+  rows, real approval/expiry times and canonical scopes without credentials.
+  Reject overflow beyond 255 complete rows and base-only/missing-cut data;
+  order bounded complete results by consent ID and stage escaped bytes in chunks.
+
 - Verify private session JWT resources against exact durable issuance and
   current consent, account, session family, client and signing authority.
   Optional cache reuse never extends the original verification window.

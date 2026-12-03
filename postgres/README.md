@@ -3,6 +3,50 @@
 Experimental persistence and public service composition for the
 [selected authorization-code profile](../docs/selected-profile.md).
 
+## Optional staged portable consent export
+
+Construct `NewConsentPrivacyExportContributor(ConsentPrivacyExportConfig{Schema:
+"oauth_store", MaximumDuration: time.Second})` and register it with the identity
+owner's existing staged privacy-export composition as `oauth-server`. This
+constructor performs no IO, enables no endpoint and grants no request, worker or
+download authority. Borrowed Work remains serial and belongs to the original
+request transaction; independent invocations may share the contributor.
+
+This profile requires the actual forward `ConsentMigrationSource` and
+`ConsentExpiryMigrationSource` history on that schema. It does not change default
+OAuth construction or bootstrap. A base-only schema without `expires_at` is
+unsupported and fails closed, never falling back to an expiry-free projection.
+Apply the identity owner's lifecycle-position migration and enable
+`Coordinator.TrackLifecyclePositions` on every native OAuth writer and every
+other writer participating in the selected subject lifecycle before selecting
+capture. This includes browser approval, explicit reconfirmation, optional device
+approval, scope narrowing and revocation. Mixed/untracked writers and direct SQL
+mutations invalidate the cut; enabling tracking only on the export request does
+not qualify historical untracked activity.
+
+Capture uses the original locked tenant/user partition and exact positive
+lifecycle checkpoint. It includes every retained consent, including revoked or
+expired rows and clients no longer selected by the current issuer. Portable
+`consents` contain only `id`, `client_id`, canonical `scopes`, `created_at` and
+actual optional `expires_at`. Here `created_at` maps the stored `granted_at`:
+explicit reconfirmation replaces this time; it is not the first-ever approval
+date or a consent history. Historical NULL expiry is omitted without implying
+perpetual approval. Tokens, grants, secrets, fingerprints, actors and credentials
+are neither read nor exported.
+
+The original subject/client primary key bounds the indexed read to 256 rows.
+One row is reserved for overflow detection: up to 255 complete retained consents
+are supported, and larger partitions fail without truncation. Only a verified
+complete result is sorted in Go by opaque consent ID for the canonical renderer;
+no unbounded SQL sort or pagination pretends to establish the cut. Native scope
+JSON is bounded before transfer and validated against the core consent syntax
+and scope budget. Exact epoch microseconds avoid DateStyle/timezone dependence;
+timestamps outside portable UTC years 1..9999 fail. Canonical bytes are staged in
+bounded chunks, preserving scope tokens whose JSON escaping exceeds one chunk.
+The shared request byte budget still applies. Exact empty partitions alone are
+`not-applicable`; read, validation, checkpoint, staging and cancellation failures
+never publish partial data or substitute absence.
+
 ## Optional bounded human resource decisions
 
 Use the existing `NewResourceVerifier(pool, config, keys, policy)` constructor

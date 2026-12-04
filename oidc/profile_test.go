@@ -172,16 +172,24 @@ func TestProfileSelectionKeepsIDTokensMinimized(t *testing.T) {
 // this test detects public child composition losing or partially returning data.
 type profileCompositionStore struct {
 	oauth.Store
-	input oauth.OIDCClaimsInput
+	input       oauth.OIDCClaimsInput
+	bearerCalls int
 }
 
 func (s *profileCompositionStore) UserInfo(context.Context, oauth.UserInfoCommand) (oauth.OIDCClaimsInput, error) {
 	return s.input, nil
 }
 
+func (s *profileCompositionStore) UserInfoByBearer(context.Context, oauth.UserInfoBearerRequest) (oauth.OIDCClaimsInput, error) {
+	s.bearerCalls++
+	return s.input, nil
+}
+
 func TestPublicUserInfoComposesSelectedClaimsAndDiscardsPartialFailure(t *testing.T) {
 	now := time.Date(2026, 10, 26, 9, 0, 0, 0, time.UTC)
 	in := profileInput(now)
+	in.Environment = "test"
+	in.AuthorityExpiresAt = now.Add(time.Second)
 	in.Scopes = []string{"openid", "profile", "email", "phone"}
 	in.Identifiers = emailInput(now).Identifiers
 	in.Identifiers.User = in.Profile.User
@@ -222,11 +230,23 @@ func TestPublicUserInfoComposesSelectedClaimsAndDiscardsPartialFailure(t *testin
 	if err != nil || json.Unmarshal(encoded, &raw) != nil || len(raw) != 6 {
 		t.Fatal("public composed UserInfo wire claims differ")
 	}
+	bearerRequest := oauth.UserInfoBearerRequest{AccessToken: wire}
+	bearerOut, err := s.UserInfoByBearer(context.Background(), bearerRequest)
+	if err != nil || store.bearerCalls != 1 {
+		t.Fatal("Bearer-only child did not select the native owner", err)
+	}
+	bearerEncoded, err := json.Marshal(bearerOut)
+	if err != nil || string(bearerEncoded) != string(encoded) {
+		t.Fatal("Bearer-only UserInfo changed the selected claim projection", err)
+	}
 	store.input.Identifiers.Identifiers[2].CanonicalValue = "+0"
 	if earlier, err := s.emailClaims(context.Background(), store.input); err != nil || earlier.Email == "" {
 		t.Fatal("late-failure fixture invalidated an earlier projection", err)
 	}
 	if out, err := s.UserInfo(context.Background(), request); !errors.Is(err, oauth.ErrAccessDenied) || out != (UserInfo{}) {
 		t.Fatal("later claim failure exposed partial subject/name/email", err)
+	}
+	if out, err := s.UserInfoByBearer(context.Background(), bearerRequest); !errors.Is(err, oauth.ErrAccessDenied) || out != (UserInfo{}) {
+		t.Fatal("Bearer-only UserInfo exposed partial claims", err)
 	}
 }

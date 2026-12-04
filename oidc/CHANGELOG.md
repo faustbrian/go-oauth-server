@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Project UserInfo from the optional native bearer-only source without a
+  relying-party client selector. Preserve existing claim and deadline checks.
+
 - Adopt the shared issuer's published session proof types without changing
   silent authorization or logout behavior.
 

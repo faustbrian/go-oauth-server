@@ -432,6 +432,25 @@ func (s *Service) UserInfo(ctx context.Context, request oauth.UserInfoRequest) (
 	if err != nil {
 		return UserInfo{}, err
 	}
+	return s.projectUserInfo(ctx, source)
+}
+
+// UserInfoByBearer uses the explicitly selected native bearer source. It
+// neither asks the relying party for a client ID nor substitutes one.
+func (s *Service) UserInfoByBearer(ctx context.Context, request oauth.UserInfoBearerRequest) (UserInfo, error) {
+	ctx, stop, err := s.bounded(ctx)
+	if err != nil {
+		return UserInfo{}, err
+	}
+	defer stop()
+	source, err := s.core.UserInfoSourceByBearer(ctx, request)
+	if err != nil {
+		return UserInfo{}, err
+	}
+	return s.projectUserInfo(ctx, source)
+}
+
+func (s *Service) projectUserInfo(ctx context.Context, source oauth.OIDCClaimsInput) (UserInfo, error) {
 	claims, err := s.Claims(ctx, source)
 	if err != nil {
 		return UserInfo{}, err

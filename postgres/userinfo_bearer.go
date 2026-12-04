@@ -16,6 +16,15 @@ import (
 
 var _ oauth.BearerUserInfoReader = (*Store)(nil)
 
+type bearerUserInfoProfile uint8
+
+const (
+	bearerUserInfoDisabled bearerUserInfoProfile = iota
+	bearerUserInfoDefault
+	bearerUserInfoPairwise
+	bearerUserInfoEmail
+)
+
 // NewBearerUserInfoStore explicitly selects bearer-only UserInfo for managed
 // confidential Basic, default-subject, openid-only human clients. Install
 // UserInfoBearerMigrationSource first. Construction performs no IO and changes
@@ -23,15 +32,7 @@ var _ oauth.BearerUserInfoReader = (*Store)(nil)
 // tokens and retained commands keep their identities; no hashes are backfilled.
 // Pool/keyring ownership and concurrent-call obligations match NewStore.
 func NewBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
-	s, err := NewStore(pool, c, keys)
-	if err != nil {
-		return nil, err
-	}
-	if s.config.Protocol.ManagedClients == nil || !s.config.Protocol.ManagedClients.ConfidentialOIDC || !s.config.Protocol.OIDCScopes.Contains("openid") {
-		return nil, oauth.ErrInvalidRequest
-	}
-	s.bearerUserInfo = true
-	return s, nil
+	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoDefault)
 }
 
 // NewPairwiseBearerUserInfoStore additionally selects managed confidential Basic
@@ -41,14 +42,43 @@ func NewBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provide
 // policy. This does not infer a subject or backfill locators for older tokens.
 // Construction and resource ownership otherwise match NewBearerUserInfoStore.
 func NewPairwiseBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
-	s, err := NewBearerUserInfoStore(pool, c, keys)
+	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoPairwise)
+}
+
+// NewEmailBearerUserInfoStore selects default-subject managed confidential
+// Basic clients with openid and explicitly configured email. Retained
+// openid-only clients still work; narrower grants expose only the subject.
+// Install UserInfoBearerMigrationSource and compose the email-enabled OIDC
+// child before use. This does not select pairwise clients, reinterpret an old
+// token or enable other claims. No locators are backfilled.
+func NewEmailBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
+	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoEmail)
+}
+
+func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider, profile bearerUserInfoProfile) (*Store, error) {
+	s, err := NewStore(pool, c, keys)
 	if err != nil {
 		return nil, err
 	}
-	if len(s.config.Protocol.ManagedClients.PairwiseRegistrations) == 0 {
+	protocol := s.config.Protocol
+	managed := protocol.ManagedClients
+	if managed == nil || !managed.ConfidentialOIDC || !protocol.OIDCScopes.Contains("openid") {
 		return nil, oauth.ErrInvalidRequest
 	}
-	s.pairwiseBearerUserInfo = true
+	switch profile {
+	case bearerUserInfoDefault:
+	case bearerUserInfoPairwise:
+		if len(managed.PairwiseRegistrations) == 0 {
+			return nil, oauth.ErrInvalidRequest
+		}
+	case bearerUserInfoEmail:
+		if !bearerEmailScopes(protocol.OIDCScopes.Scopes()) || !bearerEmailScopes(managed.ConfidentialOIDCScopes) || len(managed.PairwiseRegistrations) != 0 {
+			return nil, oauth.ErrInvalidRequest
+		}
+	default:
+		return nil, oauth.ErrInvalidRequest
+	}
+	s.bearerUserInfo = profile
 	return s, nil
 }
 
@@ -65,23 +95,41 @@ func NewBearerUserInfoService(pool *database.Pool, c Config, keys *keyring.Provi
 
 func (s *Store) bearerUserInfoClient(client oauth.Client) bool {
 	policy := s.config.Protocol.ManagedClients
-	if !s.bearerUserInfo || policy == nil || !policy.ConfidentialOIDC || !s.managedID(client.ID) ||
+	if s.bearerUserInfo == bearerUserInfoDisabled || policy == nil || !policy.ConfidentialOIDC || !s.managedID(client.ID) ||
 		client.Public || client.AuthenticationMethod != "client_secret_basic" ||
-		client.Workload != nil || client.DeviceAuthorization || !slices.Equal(client.Scopes, []string{"openid"}) {
+		client.Workload != nil || client.DeviceAuthorization {
+		return false
+	}
+	if s.bearerUserInfo == bearerUserInfoEmail && bearerEmailScopes(client.Scopes) {
+		return client.SubjectRegistration == nil
+	}
+	if !slices.Equal(client.Scopes, []string{"openid"}) {
 		return false
 	}
 	if client.SubjectRegistration == nil {
 		return true
 	}
-	return s.pairwiseBearerUserInfo && client.SubjectRegistration.SubjectType() == "pairwise" &&
+	return s.bearerUserInfo == bearerUserInfoPairwise && client.SubjectRegistration.SubjectType() == "pairwise" &&
 		slices.Contains(policy.PairwiseRegistrations, *client.SubjectRegistration)
 }
 
+func bearerEmailScopes(scopes []string) bool {
+	return slices.Equal(scopes, []string{"email", "openid"})
+}
+
+func (s *Store) bearerUserInfoGrant(client oauth.Client, scopes []string) bool {
+	if !s.bearerUserInfoClient(client) {
+		return false
+	}
+	return slices.Equal(scopes, []string{"openid"}) ||
+		s.bearerUserInfo == bearerUserInfoEmail && bearerEmailScopes(client.Scopes) && bearerEmailScopes(scopes)
+}
+
 func (p *phase) insertUserInfoBearerLocator(ctx context.Context, w kernel.Work, artifact generatedArtifact) error {
-	if !p.store.bearerUserInfoClient(p.client) || artifact.Kind != oauth.TokenAccess ||
+	if !p.store.bearerUserInfoGrant(p.client, p.input.Scopes) || artifact.Kind != oauth.TokenAccess ||
 		(p.input.Transition != exchangeCode && p.input.Transition != rotateRefresh) ||
 		p.input.Device != nil || p.input.Grant.Workload != nil || p.input.Grant.APIKeySource != nil ||
-		p.output.Subject == "" || p.output.SigningKeyID == "" || !slices.Equal(p.input.Scopes, []string{"openid"}) {
+		p.output.Subject == "" || p.output.SigningKeyID == "" {
 		return nil
 	}
 	token, err := oauth.ParseToken(artifact.Wire)
@@ -121,7 +169,7 @@ func (s *Store) UserInfoByBearer(ctx context.Context, request oauth.UserInfoBear
 		return out, err
 	}
 	defer stop()
-	if !s.bearerUserInfo {
+	if s.bearerUserInfo == bearerUserInfoDisabled {
 		return out, oauth.ErrAccessDenied
 	}
 	start := s.now()

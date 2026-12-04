@@ -18,7 +18,7 @@ func TestBearerUserInfoDefaultDeniesWithoutDatabase(t *testing.T) {
 }
 
 func TestBearerUserInfoPreservesCancellationAndRejectsMalformedBearer(t *testing.T) {
-	store := &Store{bearerUserInfo: true, config: Config{Protocol: oauth.Config{Clock: clock.System{}, MaximumDuration: time.Second}}}
+	store := &Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{Clock: clock.System{}, MaximumDuration: time.Second}}}
 	if out, err := store.UserInfoByBearer(context.Background(), oauth.UserInfoBearerRequest{AccessToken: "not-a-token"}); !errors.Is(err, oauth.ErrAccessDenied) || out.ClientID != "" {
 		t.Fatal("malformed bearer reached SQL or returned authority", err)
 	}
@@ -32,14 +32,14 @@ func TestBearerUserInfoPreservesCancellationAndRejectsMalformedBearer(t *testing
 func TestBearerUserInfoSelectsOnlyManagedConfidentialDefaultOpenID(t *testing.T) {
 	owner, _ := oauth.NewPlatformOwner("platform")
 	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Resource: "https://api.example", Redirects: []string{"https://client.example/cb"}, Scopes: []string{"openid"}}
-	store := &Store{bearerUserInfo: true, config: Config{Protocol: oauth.Config{ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true}}}}
+	store := &Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true}}}}
 	for _, variant := range []string{"selected", "disabled", "static", "public", "device", "resource", "additional-claims", "pairwise", "workload"} {
 		t.Run(variant, func(t *testing.T) {
 			candidate := client
 			selected := *store
 			switch variant {
 			case "disabled":
-				selected.bearerUserInfo = false
+				selected.bearerUserInfo = bearerUserInfoDisabled
 			case "static":
 				candidate.ID = "static-web"
 			case "public":
@@ -79,11 +79,11 @@ func TestPairwiseBearerUserInfoRequiresTheExactTrustedRegistration(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := Store{bearerUserInfo: true, config: Config{Protocol: oauth.Config{
+	base := Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{
 		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, PairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}},
 	}}}
 	selected := base
-	selected.pairwiseBearerUserInfo = true
+	selected.bearerUserInfo = bearerUserInfoPairwise
 	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1,
 		AuthenticationMethod: "client_secret_basic", Resource: "https://api.example",
 		Redirects: []string{"https://client.example/cb"}, Scopes: []string{"openid"}, SubjectRegistration: &registered}
@@ -100,5 +100,49 @@ func TestPairwiseBearerUserInfoRequiresTheExactTrustedRegistration(t *testing.T)
 	client.SubjectRegistration = nil
 	if !selected.bearerUserInfoClient(client) {
 		t.Fatal("adding the pairwise profile disabled an existing default-subject client")
+	}
+}
+
+func TestEmailBearerUserInfoRequiresTheSelectedRegistrationAndGrant(t *testing.T) {
+	owner, err := oauth.NewPlatformOwner("platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registration, err := oauth.NewOIDCSubjectRegistration("pairwise", "client.example", "subjects", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	openid := []string{"openid"}
+	email := []string{"email", "openid"}
+	base := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1,
+		AuthenticationMethod: "client_secret_basic", Resource: "https://api.example",
+		Redirects: []string{"https://client.example/cb"}, Scopes: email}
+	selected := Store{bearerUserInfo: bearerUserInfoEmail, config: Config{Protocol: oauth.Config{
+		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, ConfidentialOIDCScopes: email},
+	}}}
+	for _, tc := range []struct {
+		name   string
+		grant  []string
+		change func(*Store, *oauth.Client)
+		want   bool
+	}{
+		{name: "email grant for email client", grant: email, want: true},
+		{name: "narrower openid grant for email client", grant: openid, want: true},
+		{name: "retained openid client", grant: openid, change: func(_ *Store, c *oauth.Client) { c.Scopes = openid }, want: true},
+		{name: "openid client cannot claim email", grant: email, change: func(_ *Store, c *oauth.Client) { c.Scopes = openid }},
+		{name: "email grant outside explicit selection", grant: email, change: func(s *Store, _ *oauth.Client) { s.bearerUserInfo = bearerUserInfoDefault }},
+		{name: "pairwise and email do not combine", grant: email, change: func(_ *Store, c *oauth.Client) { c.SubjectRegistration = &registration }},
+		{name: "profile grant stays unselected", grant: []string{"openid", "profile"}},
+		{name: "email without openid stays unselected", grant: []string{"email"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, client := selected, base
+			if tc.change != nil {
+				tc.change(&s, &client)
+			}
+			if got := s.bearerUserInfoGrant(client, tc.grant); got != tc.want {
+				t.Fatalf("bearer UserInfo eligibility = %t, want %t", got, tc.want)
+			}
+		})
 	}
 }

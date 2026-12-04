@@ -139,8 +139,7 @@ type Store struct {
 	organizationAPIKeyID apikey.OrganizationID
 	modernKeyedExchange  bool
 
-	bearerUserInfo         bool
-	pairwiseBearerUserInfo bool
+	bearerUserInfo bearerUserInfoProfile
 }
 
 var _ oauth.Store = (*Store)(nil)

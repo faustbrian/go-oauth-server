@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bearer-only UserInfo for default-subject managed confidential
+  Basic clients with email. Use the existing locator and verified identifier
+  authority; an openid-only grant discloses only the subject.
+
 - Verify private session access on configured public OAuth-only stores
   without selecting OIDC or other exchange profiles. Continue reading the
   same original authorization scope and version from primary storage.

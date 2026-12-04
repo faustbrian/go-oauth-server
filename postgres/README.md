@@ -565,10 +565,18 @@ Only exact trusted `PairwiseRegistrations` with `openid` alone are added.
 The same native grant binding supplies the ID-token and UserInfo subject;
 the locator identifies only the access artifact and does not derive a subject.
 
+For default-subject managed Basic clients with `openid email`, select
+`NewEmailBearerUserInfoStore(pool, config, keys)` and compose the email-enabled
+OIDC child. Set both the OIDC catalog and confidential managed scope ceiling
+to `openid email`. UserInfo reads the current verified email for an explicitly
+consented email grant; an `openid`-only grant for the same client omits the
+email claims. ID tokens do not include email. This does not select pairwise
+subjects or other claims, or require a different locator history.
+
 **Install before enabling:** append `UserInfoBearerMigrationSource{Base:
 completeInstalledHistory, Schema: config.Schema, Version: nextVersion}` to the
 application's existing namespaced migration history and run it with a bounded
-context before selecting either constructor. It creates one empty companion
+context before selecting a bearer constructor. It creates one empty companion
 table and its two unique indexes, never scans or rewrites old artifacts, and
 never backfills client-bound hashes. Its exact-artifact foreign key briefly
 locks the existing artifact table with `SET LOCAL lock_timeout='5s'`; a busy

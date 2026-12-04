@@ -42,7 +42,7 @@ func (s *Store) userInfo(ctx context.Context, c oauth.UserInfoCommand, start tim
 	if err != nil {
 		return out, publicError(ctx, err, oauth.ErrAccessDenied)
 	}
-	if artifactID != "" && a.ID != artifactID {
+	if artifactID != "" && (a.ID != artifactID || !s.bearerUserInfoGrant(client, a.Payload.Scopes)) {
 		return out, oauth.ErrAccessDenied
 	}
 	now, err := s.introspectionTime(ctx)

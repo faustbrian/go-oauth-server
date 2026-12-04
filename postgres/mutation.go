@@ -259,6 +259,9 @@ func (p *phase) mutateOAuth(ctx context.Context, w kernel.Work) error {
 		if n != 1 {
 			return identity.ConflictError{}
 		}
+		if err := p.insertUserInfoBearerLocator(ctx, w, artifact); err != nil {
+			return err
+		}
 	}
 	if err := p.persistIssuedHint(ctx, w); err != nil {
 		return err

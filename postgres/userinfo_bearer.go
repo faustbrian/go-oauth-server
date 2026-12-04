@@ -1,0 +1,141 @@
+package oauthpostgres
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	identity "github.com/faustbrian/go-identity"
+	kernel "github.com/faustbrian/go-identity/postgres"
+	oauth "github.com/faustbrian/go-oauth-server"
+	database "github.com/faustbrian/go-postgres"
+	"github.com/faustbrian/go-secret-envelope/v2/adapters/keyring"
+	"github.com/jackc/pgx/v5"
+)
+
+var _ oauth.BearerUserInfoReader = (*Store)(nil)
+
+// NewBearerUserInfoStore explicitly selects bearer-only UserInfo for managed
+// confidential Basic, default-subject, openid-only human clients. Install
+// UserInfoBearerMigrationSource first. Construction performs no IO and changes
+// neither Config nor the existing NewStore profile. Existing client-bound
+// tokens and retained commands keep their identities; no hashes are backfilled.
+// Pool/keyring ownership and concurrent-call obligations match NewStore.
+func NewBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
+	s, err := NewStore(pool, c, keys)
+	if err != nil {
+		return nil, err
+	}
+	if s.config.Protocol.ManagedClients == nil || !s.config.Protocol.ManagedClients.ConfidentialOIDC || !s.config.Protocol.OIDCScopes.Contains("openid") {
+		return nil, oauth.ErrInvalidRequest
+	}
+	s.bearerUserInfo = true
+	return s, nil
+}
+
+// NewBearerUserInfoService composes NewBearerUserInfoStore with the existing
+// native session owner and core protocol. It has the same install-before-enable
+// obligation; a signed OIDC child is still composed through the existing API.
+func NewBearerUserInfoService(pool *database.Pool, c Config, keys *keyring.Provider) (*oauth.Service, error) {
+	store, err := NewBearerUserInfoStore(pool, c, keys)
+	if err != nil {
+		return nil, err
+	}
+	return serviceFromStore(pool, store)
+}
+
+func (s *Store) bearerUserInfoClient(client oauth.Client) bool {
+	return s.bearerUserInfo && s.config.Protocol.ManagedClients != nil &&
+		s.config.Protocol.ManagedClients.ConfidentialOIDC && s.managedID(client.ID) &&
+		!client.Public && client.AuthenticationMethod == "client_secret_basic" &&
+		client.Workload == nil && !client.DeviceAuthorization && client.SubjectRegistration == nil &&
+		slices.Equal(client.Scopes, []string{"openid"})
+}
+
+func (p *phase) insertUserInfoBearerLocator(ctx context.Context, w kernel.Work, artifact generatedArtifact) error {
+	if !p.store.bearerUserInfoClient(p.client) || artifact.Kind != oauth.TokenAccess ||
+		(p.input.Transition != exchangeCode && p.input.Transition != rotateRefresh) ||
+		p.input.Device != nil || p.input.Grant.Workload != nil || p.input.Grant.APIKeySource != nil ||
+		p.output.Subject == "" || p.output.SigningKeyID == "" || !slices.Equal(p.input.Scopes, []string{"openid"}) {
+		return nil
+	}
+	token, err := oauth.ParseToken(artifact.Wire)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	digest, err := token.UserInfoLookupDigest(p.store.active, p.store.config.Protocol.Issuer, p.store.config.Protocol.Environment)
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	// This is the original issuance Work: a missing table, collision or failed
+	// required effect rolls back both the access artifact and its locator.
+	n, err := w.Exec(ctx, `INSERT INTO `+p.store.schema+`.userinfo_bearer_locators(digest_version,digest,artifact_id) VALUES($1,$2,$3)`, int64(digest.KeyVersion), digest.Sum[:], artifact.ID)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return identity.ConflictError{}
+	}
+	return nil
+}
+
+// UserInfoByBearer uses at most four retained-key primary-index probes to locate
+// one exact access artifact's owner, then repeats the existing client-bound
+// authority reads. The locator grants nothing and is never positively cached.
+// Missing/ambiguous/non-access/unsupported results deny; unavailable primary
+// state fails closed. Neither lookup nor authority checks renew the original
+// twenty-second evidence window or the caller's shorter context deadline.
+func (s *Store) UserInfoByBearer(ctx context.Context, request oauth.UserInfoBearerRequest) (out oauth.OIDCClaimsInput, err error) {
+	defer func() {
+		if recover() != nil {
+			out, err = oauth.OIDCClaimsInput{}, oauth.ErrUnavailable
+		}
+	}()
+	ctx, stop, err := s.bounded(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer stop()
+	if !s.bearerUserInfo {
+		return out, oauth.ErrAccessDenied
+	}
+	start := s.now()
+	ctx, stopEvidence := context.WithTimeout(ctx, 20*time.Second)
+	defer stopEvidence()
+	token, err := oauth.ParseToken(request.AccessToken)
+	if err != nil {
+		return out, oauth.ErrAccessDenied
+	}
+	var locatedID, clientID string
+	for _, key := range s.config.TokenKeys {
+		digest, err := token.UserInfoLookupDigest(key, s.config.Protocol.Issuer, s.config.Protocol.Environment)
+		if err != nil {
+			return out, oauth.ErrAccessDenied
+		}
+		var artifactID, ownerID string
+		var kind int16
+		err = s.pool.Raw().QueryRow(ctx, `SELECT a.artifact_id,a.client_id,a.kind FROM `+s.schema+`.userinfo_bearer_locators l JOIN `+s.schema+`.artifacts a ON a.artifact_id=l.artifact_id WHERE l.digest_version=$1 AND l.digest=$2`, int64(digest.KeyVersion), digest.Sum[:]).Scan(&artifactID, &ownerID, &kind)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return out, publicError(ctx, err, oauth.ErrAccessDenied)
+		}
+		if locatedID != "" || kind != int16(oauth.TokenAccess) || !boundedText(artifactID, 128) || !boundedText(ownerID, 128) {
+			return out, oauth.ErrAccessDenied
+		}
+		locatedID, clientID = artifactID, ownerID
+	}
+	if locatedID == "" {
+		return out, oauth.ErrAccessDenied
+	}
+	client, err := s.CurrentClient(ctx, clientID)
+	if err != nil {
+		return out, publicError(ctx, err, oauth.ErrAccessDenied)
+	}
+	if !s.bearerUserInfoClient(client) {
+		return out, oauth.ErrAccessDenied
+	}
+	return s.userInfo(ctx, oauth.UserInfoCommand{Client: client, Request: oauth.UserInfoRequest{ClientID: client.ID, AccessToken: request.AccessToken}}, start, locatedID)
+}

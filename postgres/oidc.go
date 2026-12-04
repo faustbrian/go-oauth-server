@@ -25,14 +25,25 @@ func (s *Store) UserInfo(ctx context.Context, c oauth.UserInfoCommand) (out oaut
 		return out, err
 	}
 	defer stop()
+	return s.userInfo(ctx, c, time.Time{}, "")
+}
+
+// The bearer-only adapter supplies its original start and exact located
+// artifact. Client-bound callers retain their existing authority path.
+func (s *Store) userInfo(ctx context.Context, c oauth.UserInfoCommand, start time.Time, artifactID string) (out oauth.OIDCClaimsInput, err error) {
 	client, err := s.checkedClient(ctx, c.Client)
 	if err != nil || client.Workload != nil || client.ID != c.Request.ClientID {
 		return out, oauth.ErrAccessDenied
 	}
-	start := s.now()
+	if start.IsZero() {
+		start = s.now()
+	}
 	a, err := s.lookup(ctx, c.Request.AccessToken, client, []oauth.TokenKind{oauth.TokenAccess})
 	if err != nil {
 		return out, publicError(ctx, err, oauth.ErrAccessDenied)
+	}
+	if artifactID != "" && a.ID != artifactID {
+		return out, oauth.ErrAccessDenied
 	}
 	now, err := s.introspectionTime(ctx)
 	if err != nil {

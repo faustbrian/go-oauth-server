@@ -544,6 +544,72 @@ version before refreshing. Reconstruct services with the same existing signing
 and subject custody to preserve the ID-token/UserInfo subject. Terminal deletion
 uses the existing exact-version mutation and denies warm descendants.
 
+### Optional bearer-only UserInfo
+
+Use `NewBearerUserInfoStore(pool, config, keys)` or
+`NewBearerUserInfoService(pool, config, keys)` to select native bearer-only
+UserInfo. `Config` and the existing constructors retain their previous shape
+and behavior. The initial profile admits only managed confidential Basic human
+clients with `openid` alone and the default subject; public, pairwise,
+additional-claim, workload, device and delegated-access profiles are not selected.
+Keep the existing confidential OIDC policy and signing/subject composition.
+The root `Service.UserInfoSourceByBearer` accepts only the opaque access bearer;
+it does not need an asserted client ID. Compose matching OIDC child support to
+expose that flow at the standard UserInfo endpoint.
+
+**Install before enabling:** append `UserInfoBearerMigrationSource{Base:
+completeInstalledHistory, Schema: config.Schema, Version: nextVersion}` to the
+application's existing namespaced migration history and run it with a bounded
+context before selecting either constructor. It creates one empty companion
+table and its two unique indexes, never scans or rewrites old artifacts, and
+never backfills client-bound hashes. Its exact-artifact foreign key briefly
+locks the existing artifact table with `SET LOCAL lock_timeout='5s'`; a busy
+table fails the install rather than waiting indefinitely. Retry a failed
+installation before activation. Existing serving instances do not touch the
+table. No production installation or deployment is performed by this library.
+
+Eligible normal code issuance and refresh insert one digest-only locator in the
+same original `Work` as the access artifact and required effects. Failure rolls
+back all of them. Old access tokens remain usable by the client-bound API, not
+by the new bearer-only API; normal refresh can issue a located successor. Keep
+at most four outstanding token-key versions, as already required by `Config`.
+No raw bearer, new journal, positive cache or renewed authority evidence is
+introduced. The existing grant/consent/current-client/signing/session checks and
+both client-bound artifact reads still decide access; a locator merely names
+the exact artifact and owner. All work shares the original at-most-twenty-second
+evidence deadline and any shorter caller deadline.
+
+Rollback selects `NewStore`/`NewService` again; leave the companion table and
+rows installed. Unselected writers may continue ordinary OAuth issuance without
+locators, and such tokens remain client-bound only. Never remove the table while
+any bearer-selected writer/reader still serves. There is no destructive down
+migration or bearer-reconstruction repair. Removing an original artifact through
+its owning lifecycle also removes its derived locator through `ON DELETE CASCADE`.
+
+The only added serving SQL is below (`s` is the validated, quoted OAuth schema):
+
+```sql
+INSERT INTO s.userinfo_bearer_locators(digest_version,digest,artifact_id)
+VALUES($1,$2,$3);
+
+SELECT a.artifact_id,a.client_id,a.kind
+FROM s.userinfo_bearer_locators l
+JOIN s.artifacts a ON a.artifact_id=l.artifact_id
+WHERE l.digest_version=$1 AND l.digest=$2;
+```
+
+The insert binds `int64`, `[]byte` of length 32 and `string`; lookup binds
+`int64` and `[]byte` of length 32. PostgreSQL columns are `bigint`, `bytea` and
+the existing text-backed `scope_id`. Lookup uses the locator primary key and
+the existing unique artifact-ID index, at most once per retained key; it never
+enumerates registered clients or scans all tokens. Each eligible access write
+adds one companion heap row, two unique B-tree entries and an exact-artifact FK
+probe; existing artifact indexes and update/HOT eligibility are unchanged.
+Measure populated selective hits/misses, all retained-key misses, total UserInfo
+cost and issuance/refresh write overhead in the application's representative
+PostgreSQL environment before activation; tiny correctness fixtures do not
+establish production-scale performance.
+
 ### Optional managed confidential profile name
 
 Independently set `Protocol.ManagedClients.ConfidentialOIDCScopes` to an exact

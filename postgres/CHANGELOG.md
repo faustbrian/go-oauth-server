@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add explicit native bearer-only UserInfo constructors for managed confidential
+  Basic, default-subject `openid` clients. Install the empty companion locator
+  history before enabling; normal issuance/refresh records keyed locators in the
+  original Work and all current client-bound authority fences remain required.
+  Existing constructors, Config, tokens and recovery identities remain unchanged.
+
 - Resolve the selected modern USER exchange operation key in the existing
   native PostgreSQL request history. Exact retries reconcile original root
   and descendant outcomes without recreating evidence or access credentials.

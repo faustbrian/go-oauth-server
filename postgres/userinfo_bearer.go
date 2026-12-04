@@ -23,6 +23,7 @@ const (
 	bearerUserInfoDefault
 	bearerUserInfoPairwise
 	bearerUserInfoEmail
+	bearerUserInfoName
 )
 
 // NewBearerUserInfoStore explicitly selects bearer-only UserInfo for managed
@@ -55,6 +56,15 @@ func NewEmailBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Pr
 	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoEmail)
 }
 
+// NewProfileBearerUserInfoStore selects default-subject managed confidential
+// Basic clients with openid and explicitly configured profile. Install
+// UserInfoBearerMigrationSource and compose the profile-enabled OIDC child.
+// The existing primary profile schema is required; narrower grants and absent
+// names disclose only the subject. No other claims or subject types are added.
+func NewProfileBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
+	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoName)
+}
+
 func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider, profile bearerUserInfoProfile) (*Store, error) {
 	s, err := NewStore(pool, c, keys)
 	if err != nil {
@@ -71,8 +81,8 @@ func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provide
 		if len(managed.PairwiseRegistrations) == 0 {
 			return nil, oauth.ErrInvalidRequest
 		}
-	case bearerUserInfoEmail:
-		if !bearerEmailScopes(protocol.OIDCScopes.Scopes()) || !bearerEmailScopes(managed.ConfidentialOIDCScopes) || len(managed.PairwiseRegistrations) != 0 {
+	case bearerUserInfoEmail, bearerUserInfoName:
+		if !profile.matchesClaimScopes(protocol.OIDCScopes.Scopes()) || !profile.matchesClaimScopes(managed.ConfidentialOIDCScopes) || len(managed.PairwiseRegistrations) != 0 {
 			return nil, oauth.ErrInvalidRequest
 		}
 	default:
@@ -100,7 +110,7 @@ func (s *Store) bearerUserInfoClient(client oauth.Client) bool {
 		client.Workload != nil || client.DeviceAuthorization {
 		return false
 	}
-	if s.bearerUserInfo == bearerUserInfoEmail && bearerEmailScopes(client.Scopes) {
+	if s.bearerUserInfo.matchesClaimScopes(client.Scopes) {
 		return client.SubjectRegistration == nil
 	}
 	if !slices.Equal(client.Scopes, []string{"openid"}) {
@@ -113,8 +123,15 @@ func (s *Store) bearerUserInfoClient(client oauth.Client) bool {
 		slices.Contains(policy.PairwiseRegistrations, *client.SubjectRegistration)
 }
 
-func bearerEmailScopes(scopes []string) bool {
-	return slices.Equal(scopes, []string{"email", "openid"})
+func (p bearerUserInfoProfile) matchesClaimScopes(scopes []string) bool {
+	switch p {
+	case bearerUserInfoEmail:
+		return slices.Equal(scopes, []string{"email", "openid"})
+	case bearerUserInfoName:
+		return slices.Equal(scopes, []string{"openid", "profile"})
+	default:
+		return false
+	}
 }
 
 func (s *Store) bearerUserInfoGrant(client oauth.Client, scopes []string) bool {
@@ -122,7 +139,7 @@ func (s *Store) bearerUserInfoGrant(client oauth.Client, scopes []string) bool {
 		return false
 	}
 	return slices.Equal(scopes, []string{"openid"}) ||
-		s.bearerUserInfo == bearerUserInfoEmail && bearerEmailScopes(client.Scopes) && bearerEmailScopes(scopes)
+		s.bearerUserInfo.matchesClaimScopes(client.Scopes) && s.bearerUserInfo.matchesClaimScopes(scopes)
 }
 
 func (p *phase) insertUserInfoBearerLocator(ctx context.Context, w kernel.Work, artifact generatedArtifact) error {

@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Opt into bearer-only UserInfo for default-subject managed confidential
+  Basic clients with profile. Read the current display name from the existing
+  primary identity profile owner and omit it on openid-only grants.
+
+- Opt into bearer-only UserInfo for default-subject managed confidential
   Basic clients with email. Use the existing locator and verified identifier
   authority; an openid-only grant discloses only the subject.
 

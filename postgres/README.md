@@ -573,6 +573,12 @@ consented email grant; an `openid`-only grant for the same client omits the
 email claims. ID tokens do not include email. This does not select pairwise
 subjects or other claims, or require a different locator history.
 
+For `openid profile`, select `NewProfileBearerUserInfoStore(pool, config,
+keys)` with the matching managed Basic scope ceiling, `ProfileUserInfo` and
+profile-enabled OIDC child. It uses the same locator history. The primary
+profile supplies the current display name when present and consented; it is
+not copied into the ID token or attached to a narrower `openid` grant.
+
 **Install before enabling:** append `UserInfoBearerMigrationSource{Base:
 completeInstalledHistory, Schema: config.Schema, Version: nextVersion}` to the
 application's existing namespaced migration history and run it with a bounded

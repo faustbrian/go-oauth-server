@@ -146,3 +146,45 @@ func TestEmailBearerUserInfoRequiresTheSelectedRegistrationAndGrant(t *testing.T
 		})
 	}
 }
+
+func TestProfileBearerUserInfoRequiresTheSelectedRegistrationAndGrant(t *testing.T) {
+	owner, err := oauth.NewPlatformOwner("platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, err := oauth.NewOIDCSubjectRegistration("pairwise", "client.example", "subjects", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := []string{"openid", "profile"}
+	openid := []string{"openid"}
+	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1,
+		AuthenticationMethod: "client_secret_basic", Resource: "https://api.example", Scopes: scopes}
+	store := Store{bearerUserInfo: bearerUserInfoName, config: Config{Protocol: oauth.Config{
+		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, ConfidentialOIDCScopes: scopes},
+	}}}
+	for _, tc := range []struct {
+		name   string
+		grant  []string
+		change func(*Store, *oauth.Client)
+		want   bool
+	}{
+		{name: "profile grant for profile client", grant: scopes, want: true},
+		{name: "narrower openid grant", grant: openid, want: true},
+		{name: "retained openid client", grant: openid, change: func(_ *Store, c *oauth.Client) { c.Scopes = openid }, want: true},
+		{name: "openid client cannot claim profile", grant: scopes, change: func(_ *Store, c *oauth.Client) { c.Scopes = openid }},
+		{name: "email selector does not acquire profile", grant: scopes, change: func(s *Store, _ *oauth.Client) { s.bearerUserInfo = bearerUserInfoEmail }},
+		{name: "pairwise and profile do not combine", grant: scopes, change: func(_ *Store, c *oauth.Client) { c.SubjectRegistration = &subject }},
+		{name: "email and profile do not combine", grant: []string{"email", "openid", "profile"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := store, client
+			if tc.change != nil {
+				tc.change(&s, &c)
+			}
+			if got := s.bearerUserInfoGrant(c, tc.grant); got != tc.want {
+				t.Fatalf("bearer UserInfo eligibility = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}

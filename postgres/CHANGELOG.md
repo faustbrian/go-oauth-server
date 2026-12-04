@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Identify the selected native modern USER API-key exchange source for the
+  opt-in HTTPS profile. The legacy and organization owners remain distinct.
+
 - Compose separately selected default-subject managed confidential
   `openid email` through existing Basic, manager, consent, signing and native
   identifier/verification owners. Preserve exact safe metadata and original-key

@@ -125,6 +125,20 @@ func (s apiKeyGrantSource) sourceWindow(configuration apikey.Configuration) bool
 	return !s.ReadStartedAt.IsZero() && !s.VerifiedAt.Before(s.ReadStartedAt) && s.VerifiedAt.Sub(s.ReadStartedAt) <= configuration.Spec().MaximumRead && s.ValidUntil.After(s.VerifiedAt) && !s.ValidUntil.After(s.ReadStartedAt.Add(20*time.Second)) && withinCredentialExpiry
 }
 
+// ModernUserAPIKeyExchangeEnabled reports this immutable Store's actual modern
+// USER-source selection, without IO or authority checks. Organization stores
+// share the protocol policy but retain a separate native owner; protocol
+// discovery therefore cannot make this distinction. This grants no issuance
+// or readiness and does not change Token's existing selected profiles.
+func (s *Store) ModernUserAPIKeyExchangeEnabled() bool {
+	if s == nil || s.organizationAPIKeyID != "" || s.config.APIKeyExchange == nil || s.config.Protocol.APIKeyExchange == nil || s.config.Protocol.APIKeyExchange.LegacySHA256 {
+		return false
+	}
+	source := s.config.APIKeyExchange
+	profile := source.Configuration.Spec()
+	return source.Source != nil && profile.Algorithm == apikey.AlgorithmModernHMACSHA256 && profile.State == apikey.ConfigurationActive
+}
+
 func (s *Store) apiKeyExchangeSelected(client oauth.Client) bool {
 	return s.config.APIKeyExchange != nil && s.config.Protocol.APIKeyExchange != nil && client.APIKeyExchange && !client.Public && client.Workload == nil && !client.HumanCodeExchange && client.AuthenticationMethod == "client_secret_basic" && !s.managedID(client.ID)
 }

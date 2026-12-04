@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 )
@@ -26,20 +27,31 @@ func NewSessionAccessResourceVerifier(owner *SessionAccessService, policy oauth.
 	policy, err := policy.Validated()
 	if err != nil || policy.Issuer != s.config.Protocol.Issuer || policy.Environment != s.config.Protocol.Environment ||
 		policy.ClientID != selected.ID || policy.ClientVersion != selected.Version || policy.Resource != owner.proofs.config.Resource ||
-		!scopeSubset(policy.Scopes.Scopes(), owner.proofs.config.Scopes) || s.policy == nil {
+		!scopeSubset(policy.Scopes.Scopes(), owner.proofs.config.Scopes) {
 		return nil, oauth.ErrInvalidRequest
+	}
+	// An OAuth-only browser store does not need a standalone authorization
+	// reader until private verification is selected. Borrow the same primary
+	// authority without mutating the already constructed store.
+	policyStore := s.policy
+	if policyStore == nil {
+		policyStore, err = authority.NewAuthorityStore(s.pool.Raw(), s.config.Protocol.MaximumDuration)
+		if err != nil {
+			return nil, oauth.ErrInvalidRequest
+		}
 	}
 	sessions, err := sessionpg.NewRepository(s.pool, s.config.Session.Repository)
 	if err != nil {
 		return nil, oauth.ErrInvalidRequest
 	}
-	return oauth.NewSessionAccessResourceVerifier(policy, &sessionAccessResourceReader{owner: owner, policy: policy, sessions: sessions})
+	return oauth.NewSessionAccessResourceVerifier(policy, &sessionAccessResourceReader{owner: owner, policy: policy, sessions: sessions, authority: policyStore})
 }
 
 type sessionAccessResourceReader struct {
-	owner    *SessionAccessService
-	policy   oauth.ResourceVerificationConfig
-	sessions *sessionpg.Repository
+	owner     *SessionAccessService
+	policy    oauth.ResourceVerificationConfig
+	sessions  *sessionpg.Repository
+	authority *authority.AuthorityStore
 }
 
 func (r *sessionAccessResourceReader) ReadSessionAccessResource(ctx context.Context, wire string) (out oauth.ResourceAccessProjection, err error) {
@@ -94,7 +106,7 @@ func (r *sessionAccessResourceReader) ReadSessionAccessResource(ctx context.Cont
 	if now.Before(issuedAt) || now.Before(stored.Grant.CreatedAt) || !now.Before(expiry) || !stored.Grant.ExpiresAt.Equal(expiry) {
 		return out, oauth.ErrInvalidResourceToken
 	}
-	credentialExpiry, err := s.originalGrantAuthority(ctx, stored.Grant, now)
+	credentialExpiry, err := s.originalGrantAuthorityWithPolicy(ctx, stored.Grant, now, r.authority)
 	if err != nil {
 		return out, resourceAccessError(ctx, err)
 	}

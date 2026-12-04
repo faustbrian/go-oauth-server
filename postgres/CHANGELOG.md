@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify private session access on configured public OAuth-only stores
+  without selecting OIDC or other exchange profiles. Continue reading the
+  same original authorization scope and version from primary storage.
+
 - Select bearer-only UserInfo for trusted managed confidential pairwise
   clients through the existing locator and subject authority. The matching
   OIDC child and both native histories are required. The default-subject

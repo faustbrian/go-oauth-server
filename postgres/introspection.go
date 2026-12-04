@@ -221,6 +221,10 @@ func (s *Store) introspectionAuthority(ctx context.Context, g grantRecord, now t
 // current result-access policy, but must not treat its own tombstone as denial.
 // This projection authenticates no browser session and grants no token lease.
 func (s *Store) originalGrantAuthority(ctx context.Context, g grantRecord, now time.Time) (time.Time, error) {
+	return s.originalGrantAuthorityWithPolicy(ctx, g, now, s.policy)
+}
+
+func (s *Store) originalGrantAuthorityWithPolicy(ctx context.Context, g grantRecord, now time.Time, policyStore *authority.AuthorityStore) (time.Time, error) {
 	original, err := sessionpg.OriginalSessionFromFields(g.Tenant, g.User, g.Source)
 	if err != nil {
 		return time.Time{}, oauth.ErrInvalidGrant
@@ -246,7 +250,7 @@ func (s *Store) originalGrantAuthority(ctx context.Context, g grantRecord, now t
 	if err != nil {
 		return time.Time{}, err
 	}
-	currentPolicy, err := s.policy.Get(ctx, policy.Scope)
+	currentPolicy, err := policyStore.Get(ctx, policy.Scope)
 	if err != nil {
 		return time.Time{}, err
 	}

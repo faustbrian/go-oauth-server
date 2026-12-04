@@ -499,23 +499,30 @@ func (s *Store) initialAPIKeyRecoveryPhase(ctx context.Context, client oauth.Cli
 	return p, nil
 }
 
-func (s *Store) exchangeAPIKey(ctx context.Context, client oauth.Client, request oauth.TokenRequest, proof *clientAuthenticationSnapshot) (oauth.TokenResult, *phase, error) {
+func (s *Store) exchangeAPIKey(ctx context.Context, client oauth.Client, request oauth.TokenRequest, proof *clientAuthenticationSnapshot, requestKey *identity.IdempotencyKey) (oauth.TokenResult, *phase, error) {
 	fail := func(err error) (oauth.TokenResult, *phase, error) { return oauth.TokenResult{}, nil, err }
 	if !s.apiKeyExchangeSelected(client) {
 		return fail(oauth.ErrUnsupportedGrant)
 	}
-	command := request.CommandID
-	var err error
-	if command == "" {
-		command, err = identity.NewCommandID()
-	} else {
-		_, err = identity.ParseCommandID(string(command))
-	}
-	if err != nil {
-		return fail(oauth.ErrInvalidRequest)
-	}
 	if request.Code != "" || request.CodeVerifier != "" || request.RedirectURI != "" || request.RefreshToken != "" || (request.Resource == "") == (request.Audience == "") || request.Resource != client.Resource && request.Audience != client.Resource || request.RequestedTokenType != "" && request.RequestedTokenType != oauth.AccessTokenType {
 		return fail(oauth.ErrInvalidRequest)
+	}
+	command := request.CommandID
+	var err error
+	if requestKey != nil {
+		command, err = s.resolveModernUserAPIKeyExchangeRequest(ctx, client, request, *requestKey)
+		if err != nil {
+			return fail(err)
+		}
+	} else {
+		if command == "" {
+			command, err = identity.NewCommandID()
+		} else {
+			_, err = identity.ParseCommandID(string(command))
+		}
+		if err != nil {
+			return fail(oauth.ErrInvalidRequest)
+		}
 	}
 	selected := slices.Clone(request.Scopes)
 	var p *phase
@@ -549,6 +556,11 @@ func (s *Store) exchangeAPIKey(ctx context.Context, client oauth.Client, request
 			return oauth.TokenResult{Outcome: verification.Outcome, CommandID: command}, nil, oauth.APIKeyExchangeUnknownError{CommandID: command, Verification: verificationQuery}
 		}
 		if err != nil {
+			if requestKey != nil && verification.Outcome == identity.CommitOutcomeCommitted && errors.Is(err, apikey.ErrDenied) && verificationQuery.Validate() == nil {
+				// An expired original verification may still identify the exact
+				// OAuth command. Reconcile history without recreating evidence.
+				return s.reconcileKeyedAPIKeyExchange(ctx, client, request, command, &verificationQuery)
+			}
 			return fail(apiKeyError(ctx, err))
 		}
 		if verification.Validate() != nil || verification.Result == nil || verification.State != apikey.VerificationAttemptNotApplicable {
@@ -587,10 +599,19 @@ func (s *Store) exchangeAPIKey(ctx context.Context, client oauth.Client, request
 		if err != nil {
 			return fail(err)
 		}
-		if !activeIntrospectionArtifact(a, now) || !s.validAPIKeyLineage(a.Payload.APIKeyExchange, a.Grant, client) {
+		if !s.validAPIKeyLineage(a.Payload.APIKeyExchange, a.Grant, client) {
+			return fail(oauth.ErrInvalidGrant)
+		}
+		if !activeIntrospectionArtifact(a, now) {
+			if requestKey != nil {
+				return s.reconcileKeyedAPIKeyExchange(ctx, client, request, command, nil)
+			}
 			return fail(oauth.ErrInvalidGrant)
 		}
 		if err := s.readAPIKeyLineage(ctx, a, client, now); err != nil {
+			if requestKey != nil && errors.Is(err, oauth.ErrInvalidGrant) {
+				return s.reconcileKeyedAPIKeyExchange(ctx, client, request, command, nil)
+			}
 			return fail(err)
 		}
 		if selected == nil {

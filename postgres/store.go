@@ -462,7 +462,11 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 // root credential/policy epochs are loaded only from the original native grant;
 // no browser cookie, request actor or token claim can replace them. A correct
 // proof replay revokes only its related grant/family and returns invalid_grant.
-func (s *Store) Token(ctx context.Context, c oauth.TokenCommand) (out oauth.TokenResult, err error) {
+func (s *Store) Token(ctx context.Context, c oauth.TokenCommand) (oauth.TokenResult, error) {
+	return s.token(ctx, c, nil)
+}
+
+func (s *Store) token(ctx context.Context, c oauth.TokenCommand, requestKey *identity.IdempotencyKey) (out oauth.TokenResult, err error) {
 	ctx, stop, err := s.bounded(ctx)
 	if err != nil {
 		return oauth.TokenResult{}, err
@@ -504,9 +508,12 @@ func (s *Store) Token(ctx context.Context, c oauth.TokenCommand) (out oauth.Toke
 	if r.ClientID != client.ID || r.Resource != "" && r.Resource != client.Resource {
 		return oauth.TokenResult{}, oauth.ErrInvalidRequest
 	}
+	if requestKey != nil && (r.GrantType != oauth.TokenExchangeGrant || !s.apiKeyExchangeSelected(client)) {
+		return oauth.TokenResult{}, oauth.ErrUnsupportedGrant
+	}
 	if r.GrantType == oauth.TokenExchangeGrant {
 		if client.APIKeyExchange {
-			out, executing, err = s.exchangeAPIKey(ctx, client, r, proof)
+			out, executing, err = s.exchangeAPIKey(ctx, client, r, proof, requestKey)
 			return out, err
 		}
 		if client.Workload == nil {

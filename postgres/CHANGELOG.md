@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Resolve the selected modern USER exchange operation key in the existing
+  native PostgreSQL request history. Exact retries reconcile original root
+  and descendant outcomes without recreating evidence or access credentials.
+
 - Check the selected modern USER exchange client's current native epoch with
   a bounded read-only readiness call. Explicit Basic bootstrap remains required;
   the check neither initializes authority nor authenticates a caller or API key.

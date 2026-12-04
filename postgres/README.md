@@ -117,6 +117,14 @@ distinct. Install all seven `APIKeyExchangeMigrationSource` successor steps
 before source/client bootstrap and runtime opt-in. Plain OAuth history suffices;
 workload/device capabilities are not mandatory or implicitly enabled.
 
+For the keyed modern USER entry point, install and retain the existing kernel
+request-key history and namespace. Authorize the configured Basic client as
+`SubjectServiceAccount` for `identity.oauth-server.token` on the same-named
+`identity.request-admission` resource in the selected tenant. This authorizes
+original-command correlation only. Issuance remains independently authorized
+as the actual key actor on its USER owner. Same-key retries reconcile the
+original native command; committed history does not re-reveal an access token.
+
 Use `NewUserAPIKeyResourceVerifier(pool, config, keys, policy)` to authorize
 actual opaque access from that modern USER source and its access descendants.
 It uses the existing `ResourceVerificationConfig` for one trusted tenant,

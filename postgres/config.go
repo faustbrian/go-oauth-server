@@ -137,6 +137,7 @@ type Store struct {
 	endSession           *sessionpg.OIDCEndSessionEffect
 	sessionRecords       *sessionpg.Repository
 	organizationAPIKeyID apikey.OrganizationID
+	modernKeyedExchange  bool
 }
 
 var _ oauth.Store = (*Store)(nil)
@@ -382,6 +383,7 @@ func newStore(pool *database.Pool, c Config, keys *keyring.Provider, organizatio
 			return nil, oauth.ErrInvalidRequest
 		}
 	}
+	s.modernKeyedExchange = s.ModernUserAPIKeyExchangeEnabled() && s.coordinator(&phase{store: s}) == nil
 	return s, nil
 }
 

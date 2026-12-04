@@ -51,9 +51,10 @@ type apiKeyNativeExchange struct {
 // only for an API-key actor and its USER resource, never the manager's human
 // session or the separately authenticated Basic client as a subject substitute.
 type apiKeyExchangeFixturePolicy struct {
-	base   authorization.Service
-	user   identity.UserID
-	legacy bool
+	base     authorization.Service
+	user     identity.UserID
+	clientID string
+	legacy   bool
 }
 
 func (p apiKeyExchangeFixturePolicy) Decide(ctx context.Context, c authorization.DecisionContext) (authorization.Decision, error) {
@@ -64,6 +65,9 @@ func (p apiKeyExchangeFixturePolicy) Decide(ctx context.Context, c authorization
 	if r.Action == "identity.oauth-server.token" || r.Action == "identity.oauth-server.revoke" {
 		outcome := authorization.Deny
 		if string(r.Tenant) == baselineTenant && r.Subject.Kind == authorization.SubjectAPIKey && r.Subject.ID != "" && r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(p.user) {
+			outcome = authorization.Allow
+		}
+		if !p.legacy && r.Action == "identity.oauth-server.token" && string(r.Tenant) == baselineTenant && r.Subject.Kind == authorization.SubjectServiceAccount && string(r.Subject.ID) == p.clientID && r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) {
 			outcome = authorization.Allow
 		}
 		return authorization.Decision{Outcome: outcome, Revision: c.PolicyRevision}, nil
@@ -205,10 +209,11 @@ func configuredAPIKeyExchangeFixture(t *testing.T, trace *apiKeySQLTrace, legacy
 			f.oauth.Protocol.Clients[i] = client
 		}
 	}
-	policy := apiKeyExchangeFixturePolicy{base: f.oauth.Coordinator.QueryPolicy.Authorization, user: user, legacy: legacy}
+	policy := apiKeyExchangeFixturePolicy{base: f.oauth.Coordinator.QueryPolicy.Authorization, user: user, clientID: client.ID, legacy: legacy}
 	query, admission := *f.oauth.Coordinator.QueryPolicy, *f.oauth.Coordinator.AdmissionPolicy
 	query.Authorization, admission.Authorization = policy, policy
 	f.oauth.Coordinator.QueryPolicy, f.oauth.Coordinator.AdmissionPolicy = &query, &admission
+	f.oauth.RequestKeys.Policy = query
 	var requestKey, pepperBytes, envelopeBytes [32]byte
 	for _, key := range [][]byte{requestKey[:], pepperBytes[:], envelopeBytes[:]} {
 		if _, err := rand.Read(key); err != nil {

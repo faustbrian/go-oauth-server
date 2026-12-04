@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Check the selected modern USER exchange client's current native epoch with
+  a bounded read-only readiness call. Explicit Basic bootstrap remains required;
+  the check neither initializes authority nor authenticates a caller or API key.
+  Legacy, organization and workload profiles remain separate.
+
 - Identify the selected native modern USER API-key exchange source for the
   opt-in HTTPS profile. The legacy and organization owners remain distinct.
 

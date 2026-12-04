@@ -31,6 +31,10 @@ Transport integrations can explicitly select
 keys and their opaque access descendants only from configured API-key clients,
 using the same native authentication, lineage, storage and recovery as `Token`.
 It excludes legacy configuration and does not infer a grant from discovery.
+For retryable ingress use `ExchangeModernUserAPIKeyAccessKeyed` and check
+`ModernUserAPIKeyExchangeRecoveryEnabled`. Send the same operation key and
+request after uncertainty. A committed replay describes the original result
+without revealing its token again; a changed request cannot reuse the key.
 
 The separate [organization API-key profile](docs/organization-api-key-exchange.md)
 selects one fixed organization and modern native source through additive native

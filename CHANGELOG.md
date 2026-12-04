@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add typed original-request recovery for the selected modern USER API-key
+  exchange without changing existing token request or direct command APIs.
+
 - Add a typed modern USER API-key exchange transport entry point and explicit
   startup-selection query. Reuse existing native exchange for modern keys and
   opaque descendants; exclude legacy, human and workload client profiles.

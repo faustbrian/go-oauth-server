@@ -723,6 +723,36 @@ func (s *Service) ExchangeModernUserAPIKeyAccess(ctx context.Context, request To
 	return s.token(ctx, request, modernUserAPIKeyExchangeOnly)
 }
 
+type keyedModernUserAPIKeyExchangeStore interface {
+	ModernUserAPIKeyExchangeRecoveryEnabled() bool
+	ExchangeModernUserAPIKeyAccessKeyed(context.Context, TokenCommand, identity.IdempotencyKey) (TokenResult, error)
+}
+
+// ModernUserAPIKeyExchangeRecoveryEnabled reports whether the selected native
+// owner supports binding a caller operation key to one original issuance.
+// It makes no authority read and does not establish service readiness.
+func (s *Service) ModernUserAPIKeyExchangeRecoveryEnabled() bool {
+	if !s.ModernUserAPIKeyExchangeEnabled() {
+		return false
+	}
+	owner, ok := s.deps.Store.(keyedModernUserAPIKeyExchangeStore)
+	return ok && !nilDependency(owner) && owner.ModernUserAPIKeyExchangeRecoveryEnabled()
+}
+
+// ExchangeModernUserAPIKeyAccessKeyed accepts an operation key instead of a
+// trusted CommandID. The owning store binds it to the authorized exact intent;
+// repeat the same key and request after uncertainty. Committed replays are
+// metadata only and never redeliver the original credential.
+func (s *Service) ExchangeModernUserAPIKeyAccessKeyed(ctx context.Context, request TokenRequest, key identity.IdempotencyKey) (TokenResult, error) {
+	if request.CommandID != "" || key == (identity.IdempotencyKey{}) {
+		return TokenResult{}, ErrInvalidRequest
+	}
+	if !s.ModernUserAPIKeyExchangeRecoveryEnabled() {
+		return TokenResult{}, ErrUnsupportedGrant
+	}
+	return s.tokenWithRequestKey(ctx, request, modernUserAPIKeyExchangeOnly, &key)
+}
+
 type tokenGrantSelection uint8
 
 const (
@@ -731,7 +761,11 @@ const (
 	modernUserAPIKeyExchangeOnly
 )
 
-func (s *Service) token(ctx context.Context, request TokenRequest, selection tokenGrantSelection) (out TokenResult, err error) {
+func (s *Service) token(ctx context.Context, request TokenRequest, selection tokenGrantSelection) (TokenResult, error) {
+	return s.tokenWithRequestKey(ctx, request, selection, nil)
+}
+
+func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest, selection tokenGrantSelection, requestKey *identity.IdempotencyKey) (out TokenResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = TokenResult{Outcome: identity.CommitOutcomeUnknown}, ErrUnavailable
@@ -834,7 +868,13 @@ func (s *Service) token(ctx context.Context, request TokenRequest, selection tok
 	if !nilDependency(s.deps.OIDC) {
 		issuer = s.deps.OIDC.Claims
 	}
-	out, err = s.deps.Store.Token(ctx, TokenCommand{Request: request, Client: client.snapshot(), OIDC: issuer})
+	command := TokenCommand{Request: request, Client: client.snapshot(), OIDC: issuer}
+	if requestKey == nil {
+		out, err = s.deps.Store.Token(ctx, command)
+	} else {
+		owner := s.deps.Store.(keyedModernUserAPIKeyExchangeStore)
+		out, err = owner.ExchangeModernUserAPIKeyAccessKeyed(ctx, command, *requestKey)
+	}
 	if err != nil || ctx.Err() != nil {
 		return TokenResult{Outcome: out.Outcome, CommandID: out.CommandID}, operationError(ctx, err)
 	}

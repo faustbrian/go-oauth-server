@@ -25,6 +25,13 @@ Modern remains the default. The key actor, USER subject and Basic caller stay di
 matching native source composition, forward history and explicit bootstrap are
 required. No HTTP, organization or JWT profile is selected.
 
+Transport integrations can explicitly select
+`Service.ExchangeModernUserAPIKeyAccess` after checking
+`ModernUserAPIKeyExchangeEnabled`. This narrow entry point accepts modern USER
+keys and their opaque access descendants only from configured API-key clients,
+using the same native authentication, lineage, storage and recovery as `Token`.
+It excludes legacy configuration and does not infer a grant from discovery.
+
 The separate [organization API-key profile](docs/organization-api-key-exchange.md)
 selects one fixed organization and modern native source through additive native
 constructors. Its typed `OrganizationResourceVerifier` admits actual opaque

@@ -703,11 +703,32 @@ func (s *Service) ExchangeWorkloadAccess(ctx context.Context, request TokenReque
 	return s.token(ctx, request, workloadExchangeOnly)
 }
 
+// ModernUserAPIKeyExchangeEnabled reports explicit modern USER-key exchange
+// configuration and the owning store's explicit USER-source selection, without
+// authentication or authority IO. Legacy and organization sources are excluded.
+// This is a transport selection, not issuance or readiness proof.
+func (s *Service) ModernUserAPIKeyExchangeEnabled() bool {
+	if s == nil || s.config.APIKeyExchange == nil || s.config.APIKeyExchange.LegacySHA256 {
+		return false
+	}
+	selected, ok := s.deps.Store.(interface{ ModernUserAPIKeyExchangeEnabled() bool })
+	return ok && selected.ModernUserAPIKeyExchangeEnabled()
+}
+
+// ExchangeModernUserAPIKeyAccess accepts only modern USER-key exchange and its
+// opaque access descendants from configured APIKeyExchange Basic clients. It
+// reuses Token's current authentication, native lineage, storage and recovery;
+// workload, human, legacy and other grants remain unselected.
+func (s *Service) ExchangeModernUserAPIKeyAccess(ctx context.Context, request TokenRequest) (TokenResult, error) {
+	return s.token(ctx, request, modernUserAPIKeyExchangeOnly)
+}
+
 type tokenGrantSelection uint8
 
 const (
 	configuredTokenGrants tokenGrantSelection = iota
 	workloadExchangeOnly
+	modernUserAPIKeyExchangeOnly
 )
 
 func (s *Service) token(ctx context.Context, request TokenRequest, selection tokenGrantSelection) (out TokenResult, err error) {
@@ -724,6 +745,9 @@ func (s *Service) token(ctx context.Context, request TokenRequest, selection tok
 	if selection == workloadExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.WorkloadExchangeEnabled()) {
 		return out, ErrUnsupportedGrant
 	}
+	if selection == modernUserAPIKeyExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.ModernUserAPIKeyExchangeEnabled()) {
+		return out, ErrUnsupportedGrant
+	}
 	client, err := s.currentClient(ctx, request.ClientID)
 	if err != nil && request.ClientAuthentication.Method() != "none" {
 		return out, ErrInvalidClient
@@ -732,6 +756,9 @@ func (s *Service) token(ctx context.Context, request TokenRequest, selection tok
 		return out, ErrInvalidRequest
 	}
 	if selection == workloadExchangeOnly && client.Workload == nil {
+		return out, ErrUnsupportedGrant
+	}
+	if selection == modernUserAPIKeyExchangeOnly && !client.APIKeyExchange {
 		return out, ErrUnsupportedGrant
 	}
 	// The OIDC child reads native UserInfo through the original uncomposed

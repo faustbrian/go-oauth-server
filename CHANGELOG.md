@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a typed modern USER API-key exchange transport entry point and explicit
+  startup-selection query. Reuse existing native exchange for modern keys and
+  opaque descendants; exclude legacy, human and workload client profiles.
+
 - Extend the existing confidential OIDC scope ceiling with a separate
   default-subject Basic `openid email` selection. Safe metadata and native
   admission retain the exact class/scopes; current consented email uses the

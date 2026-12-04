@@ -93,3 +93,47 @@ func TestOAuthTokenLookupIsKeyedAndPurposeIssuerClientBound(t *testing.T) {
 		t.Fatal("unbound OAuth lookup accepted")
 	}
 }
+
+func TestOAuthUserInfoLocatorDigestIsSeparatedFromClientBoundLookup(t *testing.T) {
+	key, _ := oauthserver.NewTokenDigestKey(3, bytes.Repeat([]byte{7}, 32))
+	rotated, _ := oauthserver.NewTokenDigestKey(4, bytes.Repeat([]byte{7}, 32))
+	issuer, _ := oauthserver.NewIssuer("https://issuer.example")
+	otherIssuer, _ := oauthserver.NewIssuer("https://other.example")
+	token, err := oauthserver.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	locator, err := token.UserInfoLookupDigest(key, issuer, "test")
+	if err != nil || locator.KeyVersion != 3 || locator.Sum == ([32]byte{}) {
+		t.Fatal("configured UserInfo locator unavailable", err)
+	}
+	wire, err := token.Reveal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	received, err := oauthserver.ParseToken(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repeated, err := received.UserInfoLookupDigest(key, issuer, "test")
+	if err != nil || repeated != locator {
+		t.Fatal("issued and possessed custody produced different locators", err)
+	}
+	clientBound, err := token.Digest(key, oauthserver.TokenScope{Issuer: issuer, Environment: "test", ClientID: "client", Kind: oauthserver.TokenAccess})
+	if err != nil || clientBound.Sum == locator.Sum {
+		t.Fatal("locator replaced the client-bound token commitment", err)
+	}
+	for _, scope := range []struct {
+		key    oauthserver.TokenDigestKey
+		issuer oauthserver.Issuer
+		env    string
+	}{{rotated, issuer, "test"}, {key, otherIssuer, "test"}, {key, issuer, "other"}} {
+		changed, err := token.UserInfoLookupDigest(scope.key, scope.issuer, scope.env)
+		if err != nil || changed.Sum == locator.Sum {
+			t.Fatal("locator failed to bind key version, issuer or environment", err)
+		}
+	}
+	if _, err := token.UserInfoLookupDigest(oauthserver.TokenDigestKey{}, issuer, "test"); !errors.Is(err, oauthserver.ErrInvalidRequest) {
+		t.Fatal("unconfigured locator accepted", err)
+	}
+}

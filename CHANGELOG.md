@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an optional native bearer-only UserInfo source and purpose-separated
+  locator digest. Preserve client-bound token digests and existing UserInfo
+  readers; a locator never authorizes disclosure.
+
 - Add typed original-request recovery for the selected modern USER API-key
   exchange without changing existing token request or direct command APIs.
 

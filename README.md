@@ -166,6 +166,11 @@ replacement authentication engine.
   the actual composed OIDC service for creation, safe reads, authorization and
   token issuance. Trusted `UserInfoSource` remains usable through the original
   core passed to the actual child before composition.
+  `UserInfoSourceByBearer` requires an explicitly capable native
+  `BearerUserInfoReader` and an opaque access token, not a caller-supplied
+  client ID. Its native owner can use `UserInfoLookupDigest` to locate the
+  original client, then must perform the existing client-bound authority
+  checks. The core retains the original native expiry without renewal.
   The OAuth-only managed `Scopes` ceiling stays unchanged. This selector adds
   no confidential OIDC, pairwise subjects, extra identity scopes, device flow
   or managed metadata replacement/secret rotation. Use matching native support;

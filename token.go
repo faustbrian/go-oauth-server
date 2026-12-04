@@ -164,23 +164,39 @@ func (t Token) Digest(key TokenDigestKey, scope TokenScope) (TokenDigest, error)
 	if t.state == nil || key.state == nil || !validOrigin(scope.Issuer.value) || !identifier(scope.Environment) || !identifier(scope.ClientID) || scope.Kind < TokenContinuation || scope.Kind > TokenRefresh {
 		return TokenDigest{}, ErrInvalidRequest
 	}
+	return t.keyedDigest(key, "golib-oauth-token-digest-v1\x00", scope.Kind, scope.Issuer.value, scope.Environment, scope.ClientID)
+}
+
+// UserInfoLookupDigest binds an access-token owner lookup to one issuer and
+// environment without assuming the client ID is known yet. The distinct domain
+// cannot replace the client-bound Digest. An owner may record this commitment
+// only for access artifacts; a lookup result must still pass the original
+// access, client, consent and lifetime checks before claims are disclosed.
+func (t Token) UserInfoLookupDigest(key TokenDigestKey, issuer Issuer, environment string) (TokenDigest, error) {
+	if t.state == nil || key.state == nil || !validOrigin(issuer.value) || !identifier(environment) {
+		return TokenDigest{}, ErrInvalidRequest
+	}
+	return t.keyedDigest(key, "golib-oauth-userinfo-lookup-v1\x00", TokenAccess, issuer.value, environment)
+}
+
+func (t Token) keyedDigest(key TokenDigestKey, domain string, kind TokenKind, scope ...string) (TokenDigest, error) {
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(t.state.wire)
 	if err != nil || len(raw) != 32 {
 		return TokenDigest{}, ErrInvalidRequest
 	}
 	defer clear(raw)
 	h := hmac.New(sha256.New, key.state.material[:])
-	_, _ = h.Write([]byte("golib-oauth-token-digest-v1\x00"))
+	_, _ = h.Write([]byte(domain))
 	var version [4]byte
 	binary.BigEndian.PutUint32(version[:], key.state.version)
 	_, _ = h.Write(version[:])
-	for _, value := range []string{scope.Issuer.value, scope.Environment, scope.ClientID} {
+	for _, value := range scope {
 		var length [2]byte
 		binary.BigEndian.PutUint16(length[:], uint16(len(value)))
 		_, _ = h.Write(length[:])
 		_, _ = h.Write([]byte(value))
 	}
-	_, _ = h.Write([]byte{byte(scope.Kind)})
+	_, _ = h.Write([]byte{byte(kind)})
 	_, _ = h.Write(raw)
 	result := TokenDigest{KeyVersion: key.state.version}
 	copy(result.Sum[:], h.Sum(nil))

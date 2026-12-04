@@ -212,6 +212,56 @@ type UserInfoReader interface {
 	UserInfo(context.Context, UserInfoCommand) (OIDCClaimsInput, error)
 }
 
+// UserInfoBearerRequest borrows an opaque access token without a caller-asserted
+// client identifier. Possession alone supplies neither validity nor authority.
+type UserInfoBearerRequest struct{ AccessToken string }
+
+func (UserInfoBearerRequest) Format(s fmt.State, _ rune) {
+	redacted(s, "UserInfoBearerRequest")
+}
+func (UserInfoBearerRequest) MarshalJSON() ([]byte, error) { return nil, ErrInvalidRequest }
+func (UserInfoBearerRequest) MarshalText() ([]byte, error) { return nil, ErrInvalidRequest }
+
+// BearerUserInfoReader is an optional native owner for standards-based
+// UserInfo. It resolves the token's client inside the durable token authority
+// and returns the same current grant projection and original authority expiry
+// as a client-bound read. A locator hit itself is not a valid token.
+type BearerUserInfoReader interface {
+	UserInfoByBearer(context.Context, UserInfoBearerRequest) (OIDCClaimsInput, error)
+}
+
+// UserInfoSourceByBearer reads the optional native bearer-only profile.
+// It never guesses a client or falls back to the client-bound path.
+func (s *Service) UserInfoSourceByBearer(ctx context.Context, r UserInfoBearerRequest) (out OIDCClaimsInput, err error) {
+	defer func() {
+		if recover() != nil {
+			out, err = OIDCClaimsInput{}, ErrUnavailable
+		}
+	}()
+	ctx, stop, err := s.bounded(ctx)
+	if err != nil {
+		return OIDCClaimsInput{}, err
+	}
+	defer stop()
+	reader, ok := s.deps.Store.(BearerUserInfoReader)
+	if !ok || nilDependency(reader) || !opaque32(r.AccessToken) {
+		return OIDCClaimsInput{}, ErrAccessDenied
+	}
+	out, err = reader.UserInfoByBearer(ctx, r)
+	if err != nil || ctx.Err() != nil {
+		return OIDCClaimsInput{}, operationError(ctx, err)
+	}
+	client, err := s.currentClient(ctx, out.ClientID)
+	if ctx.Err() != nil {
+		return OIDCClaimsInput{}, operationError(ctx, err)
+	}
+	if err != nil || client.Workload != nil || out.Environment != s.config.Environment ||
+		out.AuthorityExpiresAt.IsZero() || out.AuthorityExpiresAt.After(s.config.Clock.Now().Add(20*time.Second)) {
+		return OIDCClaimsInput{}, ErrAccessDenied
+	}
+	return s.validatedUserInfoSource(out, client)
+}
+
 // UserInfoSource obtains uncached native authority for the optional child. It
 // returns no identity fields beyond the selected grant projection; it never
 // accepts an ID token as an access credential or renews evidence on replay.
@@ -238,6 +288,10 @@ func (s *Service) UserInfoSource(ctx context.Context, r UserInfoRequest) (out OI
 	if err != nil || ctx.Err() != nil {
 		return OIDCClaimsInput{}, operationError(ctx, err)
 	}
+	return s.validatedUserInfoSource(out, c)
+}
+
+func (s *Service) validatedUserInfoSource(out OIDCClaimsInput, c Client) (OIDCClaimsInput, error) {
 	if out.Issuer != s.config.Issuer || out.ClientID != c.ID || out.TenantID == "" || out.UserID == "" || out.ExpectedSubject == "" || !scopeSubset(out.Scopes, c.Scopes) || !out.UserInfo || !s.config.Clock.Now().Before(out.ExpiresAt) || !out.AuthorityExpiresAt.IsZero() && !s.config.Clock.Now().Before(out.AuthorityExpiresAt) {
 		return OIDCClaimsInput{}, ErrAccessDenied
 	}

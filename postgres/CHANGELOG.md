@@ -3,6 +3,14 @@
 ## Unreleased
 
 - Compose separately selected default-subject managed confidential
+  `openid email` through existing Basic, manager, consent, signing and native
+  identifier/verification owners. Preserve exact safe metadata and original-key
+  recovery without secret redisclosure. Independent RP validation, minimized
+  ID tokens, consented email/verification and openid-only omission retain
+  existing authority/withdrawal fences. No profile schema, phone selection,
+  combined claims, SQL or HTTP/Reference profile is added.
+
+- Compose separately selected default-subject managed confidential
   `openid profile` clients through the existing Basic, manager, consent,
   signing and native profile owners. Safe metadata and original keyed recovery
   retain exact scopes without redisclosing the creation secret. Consented

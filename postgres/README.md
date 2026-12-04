@@ -562,6 +562,32 @@ covers this composition; retained confidential-openid and managed-public-claims
 tests continue to cover their separate policies. See the
 [selected registration contract](../docs/selected-oidc-profile.md#optional-managed-confidential-profile-registration).
 
+### Optional managed confidential email
+
+For a separate email-only claim selection, set
+`Protocol.ManagedClients.ConfidentialOIDCScopes` to `openid` and `email` with
+`ConfidentialOIDC` and matching `Protocol.OIDCScopes`. Compose the actual child
+with `EmailUserInfo=true` against the existing native identifier/verification
+owner. No profile schema or phone selection is required. The exact ceiling
+admits at most one of profile or email; combined claims and all other managed
+confidential additions remain unselected. Nil retains openid-only behavior and
+configuration bytes, and public claim policy stays separate.
+
+Keep existing client/consent/signing and identity identifier histories; there is
+no new migration. Genuine manager creation reveals one Basic secret after a
+fresh known commitment. Safe private get/list and original-key retry or unknown
+reconciliation return exact metadata without secret redisclosure.
+
+`TestNativeManagedConfidentialEmail*` uses genuine password-session authority,
+managed Basic custody, native consent/code/S256 and an independent RP without
+enabling the unrelated phone fixture. Issuer/audience/signature/nonce/expiry
+validation precedes equal-subject UserInfo. Consented current email and actual
+verification state appear only in UserInfo; openid-only consent omits both,
+and ID tokens remain minimized. Refresh/reconstruction preserve original
+authority; real consent withdrawal denies the earlier email-bearing access
+while another client remains usable. See the
+[selected email registration contract](../docs/selected-oidc-profile.md#optional-managed-confidential-email-registration).
+
 ### Optional single-host managed pairwise subjects
 
 With confidential OIDC selected, configure the exact trusted

@@ -557,6 +557,17 @@ The root `Service.UserInfoSourceByBearer` accepts only the opaque access bearer;
 it does not need an asserted client ID. Compose matching OIDC child support to
 expose that flow at the standard UserInfo endpoint.
 
+For the separately selected minimal managed public OIDC profile, use
+`NewPublicBearerUserInfoStore(pool, config, keys)` instead. Keep public
+management and `ManagedClients.PublicOIDC` enabled, the OIDC catalog at
+`openid` alone, and `PublicOIDCScopes` unset. Install the same empty locator
+history after the public-client and signing history. Freshly issued and
+refreshed access tokens resolve the default OIDC subject with no client
+secret or caller-supplied client ID; old tokens are not backfilled.
+Client-bound UserInfo and confidential constructors keep their existing
+behavior. Static clients, pairwise subjects and additional claims are not
+selected by this constructor.
+
 To also accept managed confidential pairwise clients, explicitly select
 `NewPairwiseBearerUserInfoStore(pool, config, keys)` and compose the OIDC
 child with the matching subject policy. Install the pairwise subject history

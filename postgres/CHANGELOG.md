@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into bearer-only UserInfo for secretless managed public browser
+  clients with the default subject and `openid` alone. Reuse the native
+  locator and existing current-client, consent and signing authority.
+
 - Opt into bearer-only UserInfo for default-subject managed confidential
   Basic clients with profile. Read the current display name from the existing
   primary identity profile owner and omit it on openid-only grants.

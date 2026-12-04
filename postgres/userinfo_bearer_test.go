@@ -66,6 +66,50 @@ func TestBearerUserInfoSelectsOnlyManagedConfidentialDefaultOpenID(t *testing.T)
 	}
 }
 
+func TestPublicBearerUserInfoRequiresManagedSecretlessDefaultOpenID(t *testing.T) {
+	owner, err := oauth.NewPlatformOwner("platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairwise, err := oauth.NewOIDCSubjectRegistration("pairwise", "client.example", "subjects", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	openid := []string{"openid"}
+	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1,
+		AuthenticationMethod: "none", Resource: "https://api.example", Public: true,
+		Redirects: []string{"https://client.example/cb"}, Scopes: openid}
+	for _, tc := range []struct {
+		name   string
+		grant  []string
+		change func(*Store, *oauth.Client)
+		want   bool
+	}{
+		{name: "public openid grant", grant: openid, want: true},
+		{name: "managed public OIDC disabled", grant: openid, change: func(s *Store, _ *oauth.Client) { s.config.Protocol.ManagedClients.PublicOIDC = false }},
+		{name: "old confidential selector", grant: openid, change: func(s *Store, _ *oauth.Client) { s.bearerUserInfo = bearerUserInfoDefault }},
+		{name: "confidential client", grant: openid, change: func(_ *Store, c *oauth.Client) { c.Public, c.AuthenticationMethod = false, "client_secret_basic" }},
+		{name: "static public client", grant: openid, change: func(_ *Store, c *oauth.Client) { c.ID = "static-web" }},
+		{name: "device client", grant: openid, change: func(_ *Store, c *oauth.Client) { c.DeviceAuthorization = true }},
+		{name: "pairwise client", grant: openid, change: func(_ *Store, c *oauth.Client) { c.SubjectRegistration = &pairwise }},
+		{name: "nonminimal client", grant: openid, change: func(_ *Store, c *oauth.Client) { c.Scopes = []string{"email", "openid"} }},
+		{name: "nonminimal grant", grant: []string{"email", "openid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := Store{bearerUserInfo: bearerUserInfoPublic, config: Config{PublicClients: true, Protocol: oauth.Config{
+				ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, PublicClients: true, PublicOIDC: true, ConfidentialOIDC: true},
+			}}}
+			candidate := client
+			if tc.change != nil {
+				tc.change(&store, &candidate)
+			}
+			if got := store.bearerUserInfoGrant(candidate, tc.grant); got != tc.want {
+				t.Fatalf("public bearer UserInfo eligibility = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPairwiseBearerUserInfoRequiresTheExactTrustedRegistration(t *testing.T) {
 	owner, err := oauth.NewPlatformOwner("platform")
 	if err != nil {

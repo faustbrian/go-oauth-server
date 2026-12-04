@@ -24,6 +24,7 @@ const (
 	bearerUserInfoPairwise
 	bearerUserInfoEmail
 	bearerUserInfoName
+	bearerUserInfoPublic
 )
 
 // NewBearerUserInfoStore explicitly selects bearer-only UserInfo for managed
@@ -65,6 +66,15 @@ func NewProfileBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.
 	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoName)
 }
 
+// NewPublicBearerUserInfoStore selects bearer-only UserInfo for managed,
+// secretless, default-subject browser clients with only openid. Install
+// UserInfoBearerMigrationSource after the public-client and signing history
+// before use, and compose the signed OIDC child. Existing tokens are not
+// backfilled, and the selection does not admit confidential or static clients.
+func NewPublicBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
+	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoPublic)
+}
+
 func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider, profile bearerUserInfoProfile) (*Store, error) {
 	s, err := NewStore(pool, c, keys)
 	if err != nil {
@@ -72,11 +82,19 @@ func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provide
 	}
 	protocol := s.config.Protocol
 	managed := protocol.ManagedClients
-	if managed == nil || !managed.ConfidentialOIDC || !protocol.OIDCScopes.Contains("openid") {
+	if managed == nil || !protocol.OIDCScopes.Contains("openid") {
+		return nil, oauth.ErrInvalidRequest
+	}
+	if profile == bearerUserInfoPublic {
+		if !s.config.PublicClients || !managed.PublicOIDC || len(managed.PublicOIDCScopes) != 0 ||
+			!slices.Equal(protocol.OIDCScopes.Scopes(), []string{"openid"}) {
+			return nil, oauth.ErrInvalidRequest
+		}
+	} else if !managed.ConfidentialOIDC {
 		return nil, oauth.ErrInvalidRequest
 	}
 	switch profile {
-	case bearerUserInfoDefault:
+	case bearerUserInfoDefault, bearerUserInfoPublic:
 	case bearerUserInfoPairwise:
 		if len(managed.PairwiseRegistrations) == 0 {
 			return nil, oauth.ErrInvalidRequest
@@ -105,9 +123,16 @@ func NewBearerUserInfoService(pool *database.Pool, c Config, keys *keyring.Provi
 
 func (s *Store) bearerUserInfoClient(client oauth.Client) bool {
 	policy := s.config.Protocol.ManagedClients
-	if s.bearerUserInfo == bearerUserInfoDisabled || policy == nil || !policy.ConfidentialOIDC || !s.managedID(client.ID) ||
-		client.Public || client.AuthenticationMethod != "client_secret_basic" ||
+	if s.bearerUserInfo == bearerUserInfoDisabled || policy == nil || !s.managedID(client.ID) ||
 		client.Workload != nil || client.DeviceAuthorization {
+		return false
+	}
+	if s.bearerUserInfo == bearerUserInfoPublic {
+		return s.config.PublicClients && policy.PublicClients && policy.PublicOIDC &&
+			client.Public && client.AuthenticationMethod == "none" && client.SubjectRegistration == nil &&
+			slices.Equal(client.Scopes, []string{"openid"})
+	}
+	if !policy.ConfidentialOIDC || client.Public || client.AuthenticationMethod != "client_secret_basic" {
 		return false
 	}
 	if s.bearerUserInfo.matchesClaimScopes(client.Scopes) {

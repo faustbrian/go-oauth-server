@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Compose separately selected default-subject managed confidential
+  `openid profile` clients through the existing Basic, manager, consent,
+  signing and native profile owners. Safe metadata and original keyed recovery
+  retain exact scopes without redisclosing the creation secret. Consented
+  current name remains UserInfo-only; absent/unconsented omission, minimized
+  ID tokens, original expiry and withdrawal are unchanged. Adopt matching root
+  support; no new SQL, schema or HTTP/Reference profile is introduced.
+
 - Add opt-in staged portable consent capture through the original tracked
   subject Work and exact checkpoint. Require actual nullable-expiry history
   and a complete tracked writer cohort; preserve all retained active/revoked

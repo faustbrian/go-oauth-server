@@ -536,6 +536,32 @@ version before refreshing. Reconstruct services with the same existing signing
 and subject custody to preserve the ID-token/UserInfo subject. Terminal deletion
 uses the existing exact-version mutation and denies warm descendants.
 
+### Optional managed confidential profile name
+
+Independently set `Protocol.ManagedClients.ConfidentialOIDCScopes` to an exact
+ceiling containing `openid` and optionally `profile`, with `ConfidentialOIDC`
+and matching `Protocol.OIDCScopes`. Nil leaves confidential creation openid-only
+and preserves original policy bytes. This selects only default-subject Basic
+browser registrations; it does not select public claims, pairwise claims,
+email/phone, device or confidential claims metadata replacement.
+
+Use the actual composed child with `oidc.Config.ProfileUserInfo=true` and
+native `Config.ProfileUserInfo` with the exact installed identity schema.
+Retain existing client/consent/signing and identity profile history; no new
+migration is introduced. Genuine manager creation reveals the Basic secret
+only once on a known fresh commitment. Current safe get/list, keyed original
+retry and unknown reconciliation return metadata without a secret.
+
+The independent RP uses discovery, actual consent/code/S256 and Basic exchange,
+validates issuer/audience/signature/nonce/expiry and requires equal UserInfo
+subject. Name reflects current native profile state only with approved scope;
+absent or unconsented names are omitted. ID tokens stay minimized. Original
+refresh/reconstruction, authority deadlines and consent withdrawal remain
+enforced. The maintained `TestNativeManagedConfidentialProfile*` consumer
+covers this composition; retained confidential-openid and managed-public-claims
+tests continue to cover their separate policies. See the
+[selected registration contract](../docs/selected-oidc-profile.md#optional-managed-confidential-profile-registration).
+
 ### Optional single-host managed pairwise subjects
 
 With confidential OIDC selected, configure the exact trusted

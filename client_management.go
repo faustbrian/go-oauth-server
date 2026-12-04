@@ -68,6 +68,12 @@ type ManagedClientPolicy struct {
 	// subject. It requires configured OIDCScopes containing openid, not PublicClients.
 	// Creation, private reads, authorization and issuance require OIDC composition.
 	ConfidentialOIDC bool `json:",omitempty"`
+	// ConfidentialOIDCScopes optionally selects an exact openid/profile ceiling
+	// for default-subject Basic browser clients. It requires ConfidentialOIDC
+	// and configured OIDCScopes containing every selected scope. Nil preserves
+	// openid-only admission; native profile custody and child composition remain
+	// independently required. It selects no public claims or metadata updates.
+	ConfidentialOIDCScopes []string `json:",omitempty"`
 	// ConfidentialOIDCUpdates separately selects redirect/post-logout replacement
 	// of existing Basic, default-subject, openid-only browser registrations. It
 	// requires ConfidentialOIDC, never changes secret custody or grants manager
@@ -132,6 +138,16 @@ func (p ManagedClientPolicy) validated(c Config) (ManagedClientPolicy, error) {
 		}
 		p.PublicOIDCScopes = values
 	}
+	if len(p.ConfidentialOIDCScopes) != 0 {
+		if !p.ConfidentialOIDC || len(p.ConfidentialOIDCScopes) > 2 {
+			return ManagedClientPolicy{}, ErrInvalidRequest
+		}
+		values, err := validatedScopes(p.ConfidentialOIDCScopes)
+		if err != nil || !managedConfidentialProfileScopes(false, values) || !scopeSubset(values, c.OIDCScopes.values) {
+			return ManagedClientPolicy{}, ErrInvalidRequest
+		}
+		p.ConfidentialOIDCScopes = values
+	}
 	// Match Config's bounded startup client catalog: each exact registration is
 	// a trusted selection, not an unbounded request-controlled policy search.
 	if len(p.PairwiseRegistrations) != 0 && !p.ConfidentialOIDC || len(p.PublicPairwiseRegistrations) != 0 && !p.PublicOIDC {
@@ -176,7 +192,9 @@ func (p ManagedClientPolicy) validated(c Config) (ManagedClientPolicy, error) {
 // registration existence, authentication or management authority. OAuth-only
 // registrations retain Scopes; PublicOIDC and ConfidentialOIDC independently
 // select openid for their browser class. Only the explicit PublicOIDCScopes
-// ceiling additionally selects public account-claim scopes, never device claims.
+// ceiling additionally selects public account-claim scopes. The independent
+// ConfidentialOIDCScopes ceiling selects only confidential profile; neither
+// ceiling selects device claims.
 // Native registries use this same admission rule on every restored projection.
 func (p ManagedClientPolicy) AllowsRegistrationScopes(public, device bool, scopes []string) bool {
 	values, err := validatedScopes(scopes)
@@ -187,13 +205,23 @@ func (p ManagedClientPolicy) AllowsRegistrationScopes(public, device bool, scope
 		if public && p.PublicOIDC {
 			return minimalManagedBrowserOIDC(device, values) || len(p.PublicOIDCScopes) != 0 && managedPublicClaimScopes(device, values) && scopeSubset(values, p.PublicOIDCScopes)
 		}
-		return !public && p.ConfidentialOIDC && minimalManagedBrowserOIDC(device, values)
+		if public || !p.ConfidentialOIDC {
+			return false
+		}
+		if minimalManagedBrowserOIDC(device, values) {
+			return true
+		}
+		return len(p.ConfidentialOIDCScopes) != 0 && managedConfidentialProfileScopes(device, values) && scopeSubset(values, p.ConfidentialOIDCScopes)
 	}
 	return scopeSubset(values, p.Scopes.values)
 }
 
 func minimalManagedBrowserOIDC(device bool, scopes []string) bool {
 	return !device && len(scopes) == 1 && scopes[0] == "openid"
+}
+
+func managedConfidentialProfileScopes(device bool, scopes []string) bool {
+	return minimalManagedBrowserOIDC(device, scopes) || !device && len(scopes) == 2 && slices.Contains(scopes, "openid") && slices.Contains(scopes, "profile")
 }
 
 // This finite registration profile selects scope names, not claim meanings.

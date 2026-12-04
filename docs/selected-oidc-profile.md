@@ -78,6 +78,34 @@ scope-set completeness only, not syntax, catalog membership, consent or authorit
 Pure OAuth-only narrowing remains supported, including removal of `openid` while
 retaining an existing static grant's `identity:read` scope.
 
+## Optional managed confidential profile registration
+
+Select `ManagedClientPolicy.ConfidentialOIDC` and independently configure
+`ConfidentialOIDCScopes` with `openid` and optionally `profile`. The copied,
+canonical ceiling must be a subset of configured `OIDCScopes`; a registration
+must contain `openid`. Nil retains openid-only admission and the original
+omitted policy bytes. This selection does not require public-client activation
+or change `PublicOIDCScopes` or the separate OAuth management ceiling.
+
+Only Basic-authenticated browser clients with the default public subject
+(`SubjectRegistration=nil`) can add `profile`. Genuine fresh manager/session,
+origin/CSRF, keyed creation and current private get/list use their existing
+native owners. The fresh known creation reveals one secret; original retries,
+unknown-commit reconciliation and safe metadata never redisclose it. Pairwise
+claims, device, email/phone/other claims and confidential claims metadata
+replacement remain unselected, including when openid-only updates are enabled.
+
+Use matching root/native support and the real composed OIDC child with
+`ProfileUserInfo=true` plus the exact native profile schema below. Retain the
+existing client/consent/signing and identity profile histories; no schema,
+claim-source callback, session engine or recovery route is added. Real consent
+and code/S256 plus Basic exchange precede independent RP verification of
+issuer, signature, audience, nonce and expiry. UserInfo keeps the same subject
+and only the current consented name; absent or unconsented names are omitted.
+ID tokens remain subject/authentication-only. Reconstruction and refresh retain
+original authority deadlines, and expiry or consent withdrawal denies claims.
+HTTP/Reference composition and whole M30/M31 qualification remain separate.
+
 ## Optional consented profile name UserInfo
 
 Select child `oidc.Config.ProfileUserInfo=true`, allow `openid` and `profile`

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add separate `ManagedClientPolicy.ConfidentialOIDCScopes` selection for
+  default-subject Basic browser clients requesting `openid profile`. Preserve
+  openid-only policy bytes, public claims separation and reveal-once secret
+  custody. Safe metadata and native admission retain the exact bounded scopes;
+  current consented name requires the existing native/child UserInfo owners.
+  No additional claims, pairwise claims, metadata updates or schema are selected.
+
 - Add an opt-in resource verifier for a native private session JWT reader.
   It keeps the original evidence deadline and the ordinary opaque verifier's
   wire limit unchanged.

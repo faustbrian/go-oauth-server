@@ -184,6 +184,16 @@ replacement authentication engine.
   retains its existing grant invalidation and fresh-authorization rules.
   Neither selector alone permits pairwise/additional claims, managed OIDC metadata
   replacement or device flow; turning one on does not select the other class.
+  For default-subject confidential browser clients, separately set
+  `ManagedClientPolicy.ConfidentialOIDCScopes` to an exact `openid`/`profile`
+  ceiling, with `ConfidentialOIDC`, matching `OIDCScopes` and the actual
+  profile-enabled child/native composition. Nil preserves openid-only admission
+  and original policy bytes. Current consented display name is UserInfo-only;
+  absent or unconsented names are omitted and ID tokens remain minimized.
+  Creation still reveals the Basic secret only once after known commitment;
+  safe get/list and original retry/recovery never return it. This ceiling
+  selects no public claims, pairwise claims, other claims or metadata updates.
+  See the [confidential name profile](docs/selected-oidc-profile.md#optional-managed-confidential-profile-registration).
   To select confidential single-host pairwise registration, additionally supply
   an exact trusted `ManagedClientPolicy.PairwiseRegistrations` ceiling built
   with `NewOIDCSubjectRegistration`, and select one member through

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Select bearer-only UserInfo for trusted managed confidential pairwise
+  clients through the existing locator and subject authority. The matching
+  OIDC child and both native histories are required. The default-subject
+  selector and existing token history are unchanged.
+
 - Add explicit native bearer-only UserInfo constructors for managed confidential
   Basic, default-subject `openid` clients. Install the empty companion locator
   history before enabling; normal issuance/refresh records keyed locators in the

@@ -138,7 +138,9 @@ type Store struct {
 	sessionRecords       *sessionpg.Repository
 	organizationAPIKeyID apikey.OrganizationID
 	modernKeyedExchange  bool
-	bearerUserInfo       bool
+
+	bearerUserInfo         bool
+	pairwiseBearerUserInfo bool
 }
 
 var _ oauth.Store = (*Store)(nil)

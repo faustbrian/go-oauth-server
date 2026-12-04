@@ -557,6 +557,14 @@ The root `Service.UserInfoSourceByBearer` accepts only the opaque access bearer;
 it does not need an asserted client ID. Compose matching OIDC child support to
 expose that flow at the standard UserInfo endpoint.
 
+To also accept managed confidential pairwise clients, explicitly select
+`NewPairwiseBearerUserInfoStore(pool, config, keys)` and compose the OIDC
+child with the matching subject policy. Install the pairwise subject history
+as well as the bearer locator history before enabling either affected path.
+Only exact trusted `PairwiseRegistrations` with `openid` alone are added.
+The same native grant binding supplies the ID-token and UserInfo subject;
+the locator identifies only the access artifact and does not derive a subject.
+
 **Install before enabling:** append `UserInfoBearerMigrationSource{Base:
 completeInstalledHistory, Schema: config.Schema, Version: nextVersion}` to the
 application's existing namespaced migration history and run it with a bounded

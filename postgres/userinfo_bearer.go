@@ -34,6 +34,24 @@ func NewBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provide
 	return s, nil
 }
 
+// NewPairwiseBearerUserInfoStore additionally selects managed confidential Basic
+// openid-only clients whose pairwise registrations match the trusted policy.
+// Install both PairwiseMigrationSource and UserInfoBearerMigrationSource before
+// use, and compose the core with the OIDC child that owns the matching subject
+// policy. This does not infer a subject or backfill locators for older tokens.
+// Construction and resource ownership otherwise match NewBearerUserInfoStore.
+func NewPairwiseBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
+	s, err := NewBearerUserInfoStore(pool, c, keys)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.config.Protocol.ManagedClients.PairwiseRegistrations) == 0 {
+		return nil, oauth.ErrInvalidRequest
+	}
+	s.pairwiseBearerUserInfo = true
+	return s, nil
+}
+
 // NewBearerUserInfoService composes NewBearerUserInfoStore with the existing
 // native session owner and core protocol. It has the same install-before-enable
 // obligation; a signed OIDC child is still composed through the existing API.
@@ -46,11 +64,17 @@ func NewBearerUserInfoService(pool *database.Pool, c Config, keys *keyring.Provi
 }
 
 func (s *Store) bearerUserInfoClient(client oauth.Client) bool {
-	return s.bearerUserInfo && s.config.Protocol.ManagedClients != nil &&
-		s.config.Protocol.ManagedClients.ConfidentialOIDC && s.managedID(client.ID) &&
-		!client.Public && client.AuthenticationMethod == "client_secret_basic" &&
-		client.Workload == nil && !client.DeviceAuthorization && client.SubjectRegistration == nil &&
-		slices.Equal(client.Scopes, []string{"openid"})
+	policy := s.config.Protocol.ManagedClients
+	if !s.bearerUserInfo || policy == nil || !policy.ConfidentialOIDC || !s.managedID(client.ID) ||
+		client.Public || client.AuthenticationMethod != "client_secret_basic" ||
+		client.Workload != nil || client.DeviceAuthorization || !slices.Equal(client.Scopes, []string{"openid"}) {
+		return false
+	}
+	if client.SubjectRegistration == nil {
+		return true
+	}
+	return s.pairwiseBearerUserInfo && client.SubjectRegistration.SubjectType() == "pairwise" &&
+		slices.Contains(policy.PairwiseRegistrations, *client.SubjectRegistration)
 }
 
 func (p *phase) insertUserInfoBearerLocator(ctx context.Context, w kernel.Work, artifact generatedArtifact) error {

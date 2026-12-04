@@ -65,3 +65,40 @@ func TestBearerUserInfoSelectsOnlyManagedConfidentialDefaultOpenID(t *testing.T)
 		})
 	}
 }
+
+func TestPairwiseBearerUserInfoRequiresTheExactTrustedRegistration(t *testing.T) {
+	owner, err := oauth.NewPlatformOwner("platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := oauth.NewOIDCSubjectRegistration("pairwise", "client.example", "subjects", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := oauth.NewOIDCSubjectRegistration("pairwise", "other.example", "subjects", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := Store{bearerUserInfo: true, config: Config{Protocol: oauth.Config{
+		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, PairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}},
+	}}}
+	selected := base
+	selected.pairwiseBearerUserInfo = true
+	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1,
+		AuthenticationMethod: "client_secret_basic", Resource: "https://api.example",
+		Redirects: []string{"https://client.example/cb"}, Scopes: []string{"openid"}, SubjectRegistration: &registered}
+	if base.bearerUserInfoClient(client) {
+		t.Fatal("the default-only selector acquired pairwise behavior")
+	}
+	if !selected.bearerUserInfoClient(client) {
+		t.Fatal("explicit selection omitted a trusted pairwise client")
+	}
+	client.SubjectRegistration = &other
+	if selected.bearerUserInfoClient(client) {
+		t.Fatal("a client outside the configured pairwise registrations was selected")
+	}
+	client.SubjectRegistration = nil
+	if !selected.bearerUserInfoClient(client) {
+		t.Fatal("adding the pairwise profile disabled an existing default-subject client")
+	}
+}

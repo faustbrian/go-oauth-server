@@ -108,7 +108,7 @@ func TestManagedConfidentialProfileRetainsExactRegistrationClass(t *testing.T) {
 }
 
 func TestManagedConfidentialProfileUnsupportedCeilingsFailConstruction(t *testing.T) {
-	for _, variant := range []string{"without-confidential", "without-openid", "duplicate", "email", "phone", "mixed-oauth", "outside-global"} {
+	for _, variant := range []string{"without-confidential", "without-openid", "duplicate", "combined-claims", "phone", "mixed-oauth", "outside-global"} {
 		t.Run(variant, func(t *testing.T) {
 			c := coreConfig(t, time.Now())
 			c.OIDCScopes, _ = oauth.NewOIDCScopeCatalog([]string{"openid", "profile", "email", "phone"})
@@ -122,8 +122,8 @@ func TestManagedConfidentialProfileUnsupportedCeilingsFailConstruction(t *testin
 				policy.ConfidentialOIDCScopes = []string{"profile"}
 			case "duplicate":
 				policy.ConfidentialOIDCScopes = []string{"openid", "profile", "profile"}
-			case "email":
-				policy.ConfidentialOIDCScopes = []string{"openid", "email"}
+			case "combined-claims":
+				policy.ConfidentialOIDCScopes = []string{"openid", "profile", "email"}
 			case "phone":
 				policy.ConfidentialOIDCScopes = []string{"openid", "phone"}
 			case "mixed-oauth":

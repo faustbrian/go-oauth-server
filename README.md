@@ -194,6 +194,14 @@ replacement authentication engine.
   safe get/list and original retry/recovery never return it. This ceiling
   selects no public claims, pairwise claims, other claims or metadata updates.
   See the [confidential name profile](docs/selected-oidc-profile.md#optional-managed-confidential-profile-registration).
+  Alternatively set `ConfidentialOIDCScopes` to `openid` and `email`, with
+  matching `OIDCScopes` and the real child `EmailUserInfo` option. Native current
+  identifier/verification custody supplies consented `email`/`email_verified`
+  through UserInfo only; openid-only consent omits both and ID tokens remain
+  minimized. The exact ceiling admits at most one claim scope: combined
+  profile/email, phone and other additions stay unselected. Original Basic
+  reveal-once creation, safe metadata and keyed retry/recovery are unchanged.
+  See the [confidential email profile](docs/selected-oidc-profile.md#optional-managed-confidential-email-registration).
   To select confidential single-host pairwise registration, additionally supply
   an exact trusted `ManagedClientPolicy.PairwiseRegistrations` ceiling built
   with `NewOIDCSubjectRegistration`, and select one member through

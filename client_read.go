@@ -137,7 +137,7 @@ func (p ClientListPage) Items() []Client {
 }
 
 func clientReadProjection(c Client, workloads bool) (Client, error) {
-	defaultSubjectClaims := c.SubjectRegistration == nil && (c.Public && managedPublicClaimScopes(c.DeviceAuthorization, c.Scopes) || !c.Public && managedConfidentialProfileScopes(c.DeviceAuthorization, c.Scopes))
+	defaultSubjectClaims := c.SubjectRegistration == nil && (c.Public && managedPublicClaimScopes(c.DeviceAuthorization, c.Scopes) || !c.Public && managedConfidentialClaimScopes(c.DeviceAuthorization, c.Scopes))
 	if !strings.HasPrefix(c.ID, ManagedClientPrefix) || c.Workload != nil && (!workloads || hasExtensionScope(c.Scopes)) || hasExtensionScope(c.Scopes) && !minimalManagedBrowserOIDC(c.DeviceAuthorization, c.Scopes) && !defaultSubjectClaims || c.SubjectRegistration != nil && (!minimalManagedBrowserOIDC(c.DeviceAuthorization, c.Scopes) || !singleHostManagedPairwise(c.SubjectRegistration)) {
 		return Client{}, ErrInvalidRequest
 	}

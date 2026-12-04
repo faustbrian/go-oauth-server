@@ -106,6 +106,30 @@ ID tokens remain subject/authentication-only. Reconstruction and refresh retain
 original authority deadlines, and expiry or consent withdrawal denies claims.
 HTTP/Reference composition and whole M30/M31 qualification remain separate.
 
+## Optional managed confidential email registration
+
+Alternatively set `ManagedClientPolicy.ConfidentialOIDCScopes` to `openid` and
+`email`, select `ConfidentialOIDC` and configure both in `OIDCScopes`. The
+existing immutable ceiling is copied and sorted; it permits at most one of
+`profile` or `email`, never their combination. Nil keeps the original
+openid-only configuration bytes and admission. Public claims and the separate
+OAuth management ceiling remain unchanged.
+
+This selects only default-subject Basic browser clients. Use the actual child
+with `EmailUserInfo=true` and matching native identifier/verification custody;
+no profile schema, phone selection, new SQL or migration is introduced. Genuine
+manager/session/CSRF creation reveals a secret once only on fresh known
+commitment. Current private get/list and original keyed retries or unknown
+reconciliation expose metadata, never that secret.
+
+Actual consent and code/S256 plus Basic exchange precede independent RP
+issuer/signature/audience/nonce/expiry validation and equal ID-token/UserInfo
+`sub`. UserInfo discloses only the consented current `email` and actual
+`email_verified` state described below; openid-only consent omits both. ID tokens
+stay minimized. Original refresh, reconstruction, expiry and native withdrawal
+fences remain enforced. Combined or pairwise claims, device, other claim scopes,
+confidential claims metadata replacement and HTTP/Reference stay unselected.
+
 ## Optional consented profile name UserInfo
 
 Select child `oidc.Config.ProfileUserInfo=true`, allow `openid` and `profile`

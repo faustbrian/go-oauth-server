@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Extend the existing confidential OIDC scope ceiling with a separate
+  default-subject Basic `openid email` selection. Safe metadata and native
+  admission retain the exact class/scopes; current consented email uses the
+  existing native identifier/verification and child UserInfo owners, not ID
+  tokens. Preserve profile/openid defaults and secret/retry custody. Combined
+  claims, phone, pairwise claims, metadata updates and new schema stay unselected.
+
 - Add separate `ManagedClientPolicy.ConfidentialOIDCScopes` selection for
   default-subject Basic browser clients requesting `openid profile`. Preserve
   openid-only policy bytes, public claims separation and reveal-once secret

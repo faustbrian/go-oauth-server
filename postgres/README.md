@@ -1221,6 +1221,21 @@ shared-issuer amendment over the historical three-grant planning row. API-key,
 actor, organization, human, private-session, JWT, device and HTTP/reference
 exchange variants remain unselected; this is not full M33/unit closure.
 
+## Optional workload resource verification
+
+`NewWorkloadResourceVerifier` uses the selected native Basic workload and
+restricted opaque-token exchange histories. Bind trusted startup policy to
+one platform, workload, calling client and registration version, machine
+tenant, directory policy, and target resource. No request chooses a tenant
+or supplies a human actor. Startup does not create schema or authority.
+
+Call `Verify` with the original opaque access token and the required scope.
+The verifier checks current native directory, workload, calling-client and
+root/parent authority. Use `RequireScope` on the returned machine principal
+immediately before the operation; it preserves the original read deadline.
+Apply business and row-owner policy separately. This profile does not select
+customer delegation, JWT, managed clients, or a positive cache.
+
 ## Optional own-consent profile installation
 
 The separately selected [direct resource verification profile](../docs/selected-resource-profile.md)

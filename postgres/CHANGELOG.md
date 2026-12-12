@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Opt into strict workload resource verification against the native token,
+  directory, workload, calling client and original delegation lineage.
+
 - Opt into bearer-only UserInfo for secretless managed public browser
   clients with the default subject and `openid` alone. Reuse the native
   locator and existing current-client, consent and signing authority.

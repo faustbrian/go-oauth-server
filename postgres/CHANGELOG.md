@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Deny fresh imported USER key exchanges after the owner is blocked.
+  Previously warmed resource decisions retain their original bounded cutoff
+  when invalidation has not arrived.
+
 - Check startup readiness for a selected legacy USER exchange client without
   bootstrapping absent authority or adopting a withdrawn client epoch.
 

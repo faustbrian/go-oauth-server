@@ -234,12 +234,12 @@ func TestWorkloadResourceCacheRequiresExplicitBoundedPolicy(t *testing.T) {
 	now := time.Now().UTC()
 	c, projection := workloadResourcePolicy(&now)
 	r := workloadResourceReader(func(context.Context, string) (oauth.WorkloadResourceAccessProjection, error) { return projection, nil })
-	for _, cache := range []oauth.ResourceCachePolicy{{}, {Capacity: -1}, {Capacity: 4097}, {Capacity: 1}, {ClockUncertainty: time.Second}, {Capacity: 1, ClockUncertainty: 9*time.Second, DecisionRaceBudget: time.Second}, {Capacity: 1, ClockUncertainty: time.Second, DecisionRaceBudget: -time.Second}} {
+	for _, cache := range []oauth.ResourceCachePolicy{{}, {Capacity: -1}, {Capacity: 4097}, {Capacity: 1}, {ClockUncertainty: time.Second}, {Capacity: 1, ClockUncertainty: 9 * time.Second, DecisionRaceBudget: time.Second}, {Capacity: 1, ClockUncertainty: time.Second, DecisionRaceBudget: -time.Second}} {
 		if _, err := oauth.NewCachedWorkloadResourceVerifier(c, r, cache); !errors.Is(err, oauth.ErrInvalidRequest) {
 			t.Fatal("missing or unbounded cache deployment policy admitted", err)
 		}
 	}
-	if _, err := oauth.NewCachedWorkloadResourceVerifier(c, r, oauth.ResourceCachePolicy{Capacity: 1, ClockUncertainty: 4*time.Second, DecisionRaceBudget: 5*time.Second}); err != nil {
+	if _, err := oauth.NewCachedWorkloadResourceVerifier(c, r, oauth.ResourceCachePolicy{Capacity: 1, ClockUncertainty: 4 * time.Second, DecisionRaceBudget: 5 * time.Second}); err != nil {
 		t.Fatal("exact ten-second deployment reserve was rejected", err)
 	}
 }

@@ -5,10 +5,10 @@ go 1.27.0
 require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
-	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
-	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261204172934-225456931669
-	github.com/faustbrian/go-secret-envelope/v2 v2.0.2
+	github.com/faustbrian/go-identity v0.0.0-20261205082907-133b39edc2dd
+	github.com/faustbrian/go-identity/session v0.0.0-20261205082907-133b39edc2dd
+	github.com/faustbrian/go-oauth-server v0.0.0-20261204214321-29de44aa2683
+	github.com/faustbrian/go-secret-envelope/v2 v2.0.3
 )
 
 require (
@@ -16,8 +16,8 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.1.0 // indirect
 	github.com/faustbrian/go-capability/v2 v2.1.0 // indirect
 	github.com/faustbrian/go-clock v1.2.1 // indirect
-	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a // indirect
+	github.com/faustbrian/go-identity/apikey v0.0.0-20261205082907-133b39edc2dd // indirect
 	github.com/faustbrian/go-password/v2 v2.1.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )

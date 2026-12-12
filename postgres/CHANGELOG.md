@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Check startup readiness for a selected legacy USER exchange client without
+  bootstrapping absent authority or adopting a withdrawn client epoch.
+
 - Enable native operation-key exchange for the selected legacy USER source.
   Reuse original request custody without changing bare key bytes, modern
   profiles, or metadata-only replay semantics.

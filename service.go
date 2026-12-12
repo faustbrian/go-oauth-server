@@ -760,6 +760,7 @@ const (
 	workloadExchangeOnly
 	modernUserAPIKeyExchangeOnly
 	modernOrganizationAPIKeyExchangeOnly
+	legacyUserAPIKeyExchangeOnly
 )
 
 func (s *Service) token(ctx context.Context, request TokenRequest, selection tokenGrantSelection) (TokenResult, error) {
@@ -786,6 +787,9 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 	if selection == modernOrganizationAPIKeyExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.ModernOrganizationAPIKeyExchangeEnabled()) {
 		return out, ErrUnsupportedGrant
 	}
+	if selection == legacyUserAPIKeyExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.LegacyUserAPIKeyExchangeEnabled()) {
+		return out, ErrUnsupportedGrant
+	}
 	client, err := s.currentClient(ctx, request.ClientID)
 	if err != nil && request.ClientAuthentication.Method() != "none" {
 		return out, ErrInvalidClient
@@ -796,7 +800,7 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 	if selection == workloadExchangeOnly && client.Workload == nil {
 		return out, ErrUnsupportedGrant
 	}
-	if (selection == modernUserAPIKeyExchangeOnly || selection == modernOrganizationAPIKeyExchangeOnly) && !client.APIKeyExchange {
+	if (selection == modernUserAPIKeyExchangeOnly || selection == modernOrganizationAPIKeyExchangeOnly || selection == legacyUserAPIKeyExchangeOnly) && !client.APIKeyExchange {
 		return out, ErrUnsupportedGrant
 	}
 	// The OIDC child reads native UserInfo through the original uncomposed
@@ -875,6 +879,9 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 	command := TokenCommand{Request: request, Client: client.snapshot(), OIDC: issuer}
 	if requestKey == nil {
 		out, err = s.deps.Store.Token(ctx, command)
+	} else if selection == legacyUserAPIKeyExchangeOnly {
+		owner := s.deps.Store.(keyedLegacyUserAPIKeyExchangeStore)
+		out, err = owner.ExchangeLegacyUserAPIKeyAccessKeyed(ctx, command, *requestKey)
 	} else if selection == modernOrganizationAPIKeyExchangeOnly {
 		owner := s.deps.Store.(keyedModernOrganizationAPIKeyExchangeStore)
 		out, err = owner.ExchangeModernOrganizationAPIKeyAccessKeyed(ctx, command, *requestKey)

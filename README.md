@@ -36,6 +36,14 @@ For retryable ingress use `ExchangeModernUserAPIKeyAccessKeyed` and check
 request after uncertainty. A committed replay describes the original result
 without revealing its token again; a changed request cannot reuse the key.
 
+Legacy USER exchange has its own `LegacyUserAPIKeyExchangeEnabled` selection.
+For retryable ingress, require `LegacyUserAPIKeyExchangeRecoveryEnabled` and
+call `ExchangeLegacyUserAPIKeyAccessKeyed` with the original operation key.
+The protocol retains the existing bare-key bounds and exact bytes. The
+configured native owner authenticates the Basic client and owns lineage and
+recovery; an exact committed retry returns metadata only. This selection is
+separate from modern USER and organization API keys and installs no HTTP route.
+
 The separate [organization API-key profile](docs/organization-api-key-exchange.md)
 selects one fixed organization and modern native source through additive native
 constructors. Its typed `OrganizationResourceVerifier` admits actual opaque

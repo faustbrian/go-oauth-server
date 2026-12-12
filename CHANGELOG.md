@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add explicit legacy USER API-key exchange and original-operation-key
+  recovery selectors. Keep modern USER and organization profiles separate.
+
 - Add separate modern organization API-key exchange ingress and keyed recovery.
   Preserve USER-only selectors and original USER intent bytes.
 

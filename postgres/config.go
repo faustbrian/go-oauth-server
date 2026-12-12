@@ -385,7 +385,7 @@ func newStore(pool *database.Pool, c Config, keys *keyring.Provider, organizatio
 			return nil, oauth.ErrInvalidRequest
 		}
 	}
-	s.modernKeyedExchange = s.ModernUserAPIKeyExchangeEnabled() && s.coordinator(&phase{store: s}) == nil
+	s.modernKeyedExchange = (s.ModernUserAPIKeyExchangeEnabled() || s.ModernOrganizationAPIKeyExchangeEnabled()) && s.coordinator(&phase{store: s}) == nil
 	return s, nil
 }
 

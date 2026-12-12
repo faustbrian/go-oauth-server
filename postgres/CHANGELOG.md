@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Enable keyed native exchange for the selected modern organization source.
+  Bind recovery to the original caller, organization and request, without
+  changing the existing USER intent profile or revealing tokens again.
+
 - Expose explicit process-local caching for the native workload verifier.
   Expired evidence requires a fresh native authority read.
 

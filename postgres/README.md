@@ -99,6 +99,13 @@ denies resource use, introspection and new descendants. Introspection omits `sub
 Exact Basic/original-handle recovery returns historical metadata even after
 withdrawal, never a credential, principal or new authority.
 
+For retryable ingress, enable the existing native request-key custody and use
+`ExchangeModernOrganizationAPIKeyAccessKeyed` with the same operation key,
+caller and request after an uncertain result. The request-key commitment also
+binds the selected organization. The committed original is reported without
+issuing another credential or falling back to the USER profile. Readiness can
+check the configured client through `CheckModernOrganizationAPIKeyExchangeClient`.
+
 For this verifier, explicitly set `policy.Verification.Cache` to the same
 bounded policy above. Zero keeps strict reads. Warm positive decisions can
 retain the same organization, key, caller, scope and lineage only until their

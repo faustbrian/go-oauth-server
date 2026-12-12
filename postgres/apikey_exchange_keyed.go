@@ -18,7 +18,7 @@ const userKeyExchangeOperation = "identity.oauth-server.token"
 // ModernUserAPIKeyExchangeRecoveryEnabled reports the selected native request
 // key and modern USER owner capability without touching PostgreSQL.
 func (s *Store) ModernUserAPIKeyExchangeRecoveryEnabled() bool {
-	return s != nil && s.modernKeyedExchange
+	return s.ModernUserAPIKeyExchangeEnabled() && s.modernKeyedExchange
 }
 
 // ExchangeModernUserAPIKeyAccessKeyed resolves one authenticated request key
@@ -35,18 +35,15 @@ func (s *Store) ExchangeModernUserAPIKeyAccessKeyed(ctx context.Context, command
 }
 
 // Called only after current, native Basic authentication for this client.
-func (s *Store) resolveModernUserAPIKeyExchangeRequest(ctx context.Context, client oauth.Client, r oauth.TokenRequest, key identity.IdempotencyKey) (identity.CommandID, error) {
+func (s *Store) resolveModernAPIKeyExchangeRequest(ctx context.Context, client oauth.Client, r oauth.TokenRequest, key identity.IdempotencyKey) (identity.CommandID, error) {
 	if !boundedText(r.SubjectToken, 2048) || r.SubjectTokenType != oauth.APIKeyTokenType && r.SubjectTokenType != oauth.AccessTokenType {
 		return "", oauth.ErrInvalidRequest
 	}
 	config := s.config.APIKeyExchange
-	spec := config.Configuration.Spec()
 	// The transport owns its rate limit and the native operation owns its
 	// protected admission. Bind the exact original network and protocol
 	// intent without retaining source or client credential material.
-	commitment := s.intent("keyed-modern-user-api-key-exchange-v1", client.ID, strconv.FormatUint(client.Version, 10), config.ClientPolicyNamespace,
-		spec.ID, strconv.FormatUint(spec.Revision, 10), spec.Issuer, spec.Environment, spec.Audience,
-		r.SubjectTokenType, r.SubjectToken, r.Resource, r.Audience, r.RequestedTokenType, strings.Join(r.Scopes, " "), r.Network)
+	commitment := s.modernAPIKeyExchangeRequestCommitment(client, r)
 	intent, err := identity.NewRequestIntent([]identity.FeatureField{{Name: "oauth.exchange-intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: commitment[:]}}})
 	if err != nil {
 		return "", oauth.ErrInvalidRequest
@@ -79,6 +76,21 @@ func (s *Store) resolveModernUserAPIKeyExchangeRequest(ctx context.Context, clie
 		}
 	}
 	return original.CommandID, nil
+}
+
+func (s *Store) modernAPIKeyExchangeRequestCommitment(client oauth.Client, r oauth.TokenRequest) [32]byte {
+	config := s.config.APIKeyExchange
+	spec := config.Configuration.Spec()
+	values := []string{"keyed-modern-user-api-key-exchange-v1", client.ID, strconv.FormatUint(client.Version, 10), config.ClientPolicyNamespace,
+		spec.ID, strconv.FormatUint(spec.Revision, 10), spec.Issuer, spec.Environment, spec.Audience,
+		r.SubjectTokenType, r.SubjectToken, r.Resource, r.Audience, r.RequestedTokenType, strings.Join(r.Scopes, " "), r.Network}
+	if s.organizationAPIKeyID != "" {
+		// Keep the published USER bytes unchanged. The additive owner profile
+		// binds a tagged organization independently of the caller and tenant.
+		values[0] = "keyed-modern-organization-api-key-exchange-v1"
+		values = append(values, strconv.FormatUint(uint64(apikey.OwnerOrganization), 10), string(config.TenantID), string(s.organizationAPIKeyID))
+	}
+	return s.intent(values...)
 }
 
 func (s *Store) reconcileKeyedAPIKeyExchange(ctx context.Context, client oauth.Client, request oauth.TokenRequest, command identity.CommandID, verification *apikey.VerificationReconcileQuery) (oauth.TokenResult, *phase, error) {

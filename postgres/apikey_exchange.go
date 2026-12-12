@@ -510,7 +510,7 @@ func (s *Store) exchangeAPIKey(ctx context.Context, client oauth.Client, request
 	command := request.CommandID
 	var err error
 	if requestKey != nil {
-		command, err = s.resolveModernUserAPIKeyExchangeRequest(ctx, client, request, *requestKey)
+		command, err = s.resolveModernAPIKeyExchangeRequest(ctx, client, request, *requestKey)
 		if err != nil {
 			return fail(err)
 		}
@@ -641,6 +641,20 @@ func (s *Store) exchangeAPIKey(ctx context.Context, client oauth.Client, request
 	}
 	observation, err := s.observeAPIKey(ctx, p.input.Grant, client)
 	if err != nil {
+		if requestKey != nil && s.organizationAPIKeyID != "" && errors.Is(err, oauth.ErrInvalidGrant) {
+			// Current source authority gates issuance, not an exact prior
+			// command's historical durability. Recover verifies the original
+			// native key proof (root) or parent custody (descendant), exact
+			// client and encrypted preparation without issuing a credential.
+			switch request.SubjectTokenType {
+			case oauth.APIKeyTokenType:
+				if verificationQuery.Validate() == nil {
+					return s.reconcileKeyedAPIKeyExchange(ctx, client, request, command, &verificationQuery)
+				}
+			case oauth.AccessTokenType:
+				return s.reconcileKeyedAPIKeyExchange(ctx, client, request, command, nil)
+			}
+		}
 		return fail(err)
 	}
 	p.apiKeyObservation = &observation

@@ -138,6 +138,7 @@ type Store struct {
 	sessionRecords       *sessionpg.Repository
 	organizationAPIKeyID apikey.OrganizationID
 	modernKeyedExchange  bool
+	legacyKeyedExchange  bool
 
 	bearerUserInfo bearerUserInfoProfile
 }
@@ -386,6 +387,7 @@ func newStore(pool *database.Pool, c Config, keys *keyring.Provider, organizatio
 		}
 	}
 	s.modernKeyedExchange = (s.ModernUserAPIKeyExchangeEnabled() || s.ModernOrganizationAPIKeyExchangeEnabled()) && s.coordinator(&phase{store: s}) == nil
+	s.legacyKeyedExchange = s.LegacyUserAPIKeyExchangeEnabled() && s.coordinator(&phase{store: s}) == nil
 	return s, nil
 }
 

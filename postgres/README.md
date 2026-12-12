@@ -169,6 +169,13 @@ is unchanged. The configured algorithm, never a token prefix, chooses the real
 `AtomicVerificationRequest.Secret` or `LegacySecret` owner. Existing bare bytes
 remain unchanged within the legacy parser's 1..4096-byte bound.
 
+With existing native request-key history and configured Basic client admission,
+the legacy USER store also supports `ExchangeLegacyUserAPIKeyAccessKeyed`.
+Supply the original operation key and request; the canonical key retains one
+issuance and exact retries return only its durability metadata. Bare key
+bytes remain unchanged, while opaque descendants retain their existing bounds.
+This selection adds no migration or HTTP handler.
+
 Install the source owner's existing legacy migration and initialize its selected
 legacy configuration before authorized digest-only import or OAuth bootstrap.
 Imported USER IDs/ownership, restrictions, versions, expiry/tombstones and

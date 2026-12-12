@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Enable native operation-key exchange for the selected legacy USER source.
+  Reuse original request custody without changing bare key bytes, modern
+  profiles, or metadata-only replay semantics.
+
 - Enable keyed native exchange for the selected modern organization source.
   Bind recovery to the original caller, organization and request, without
   changing the existing USER intent profile or revealing tokens again.

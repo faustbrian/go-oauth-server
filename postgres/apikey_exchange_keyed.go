@@ -35,15 +35,30 @@ func (s *Store) ExchangeModernUserAPIKeyAccessKeyed(ctx context.Context, command
 }
 
 // Called only after current, native Basic authentication for this client.
-func (s *Store) resolveModernAPIKeyExchangeRequest(ctx context.Context, client oauth.Client, r oauth.TokenRequest, key identity.IdempotencyKey) (identity.CommandID, error) {
-	if !boundedText(r.SubjectToken, 2048) || r.SubjectTokenType != oauth.APIKeyTokenType && r.SubjectTokenType != oauth.AccessTokenType {
+func (s *Store) resolveAPIKeyExchangeRequest(ctx context.Context, client oauth.Client, r oauth.TokenRequest, key identity.IdempotencyKey) (identity.CommandID, error) {
+	if r.SubjectTokenType != oauth.APIKeyTokenType && r.SubjectTokenType != oauth.AccessTokenType {
+		return "", oauth.ErrInvalidRequest
+	}
+	legacy := s.LegacyUserAPIKeyExchangeEnabled()
+	if legacy && r.SubjectTokenType == oauth.APIKeyTokenType {
+		// apikey.ParseLegacySecret owns historical 1..4096 unchanged bytes,
+		// including bytes outside the modern printable token grammar.
+		if len(r.SubjectToken) == 0 || len(r.SubjectToken) > 4096 {
+			return "", oauth.ErrInvalidRequest
+		}
+	} else if !boundedText(r.SubjectToken, 2048) {
 		return "", oauth.ErrInvalidRequest
 	}
 	config := s.config.APIKeyExchange
 	// The transport owns its rate limit and the native operation owns its
 	// protected admission. Bind the exact original network and protocol
 	// intent without retaining source or client credential material.
-	commitment := s.modernAPIKeyExchangeRequestCommitment(client, r)
+	var commitment [32]byte
+	if legacy {
+		commitment = s.legacyAPIKeyExchangeRequestCommitment(client, r)
+	} else {
+		commitment = s.modernAPIKeyExchangeRequestCommitment(client, r)
+	}
 	intent, err := identity.NewRequestIntent([]identity.FeatureField{{Name: "oauth.exchange-intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: commitment[:]}}})
 	if err != nil {
 		return "", oauth.ErrInvalidRequest

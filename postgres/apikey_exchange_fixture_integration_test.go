@@ -67,7 +67,7 @@ func (p apiKeyExchangeFixturePolicy) Decide(ctx context.Context, c authorization
 		if string(r.Tenant) == baselineTenant && r.Subject.Kind == authorization.SubjectAPIKey && r.Subject.ID != "" && r.Resource.Type == "identity.user" && string(r.Resource.ID) == string(p.user) {
 			outcome = authorization.Allow
 		}
-		if !p.legacy && r.Action == "identity.oauth-server.token" && string(r.Tenant) == baselineTenant && r.Subject.Kind == authorization.SubjectServiceAccount && string(r.Subject.ID) == p.clientID && r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) {
+		if r.Action == "identity.oauth-server.token" && string(r.Tenant) == baselineTenant && r.Subject.Kind == authorization.SubjectServiceAccount && string(r.Subject.ID) == p.clientID && r.Resource.Type == "identity.request-admission" && string(r.Resource.ID) == string(r.Action) {
 			outcome = authorization.Allow
 		}
 		return authorization.Decision{Outcome: outcome, Revision: c.PolicyRevision}, nil

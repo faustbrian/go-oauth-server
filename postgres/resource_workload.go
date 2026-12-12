@@ -19,6 +19,26 @@ import (
 // their actual authority owners first; construction creates no state or schema.
 // Borrowed pool, keys and clocks must outlive concurrent bounded Verify calls.
 func NewWorkloadResourceVerifier(pool *database.Pool, c Config, keys *keyring.Provider, policy oauth.WorkloadResourceVerificationConfig) (*oauth.WorkloadResourceVerifier, error) {
+	return newWorkloadResourceVerifier(pool, c, keys, policy, oauth.ResourceCachePolicy{})
+}
+
+// NewCachedWorkloadResourceVerifier explicitly selects the root verifier's
+// bounded process-local positive reuse over the same strict native machine
+// reader. cache must have positive capacity and the deployment uncertainty,
+// decision race and policy.MaximumDuration must fit its existing 10s reserve.
+// A hit reuses only the exact token/scope under this frozen composition; it
+// performs no primary lookup. The cutoff remains the earliest original
+// read-start+20s or token expiry, never cache insertion or hit time. Withdrawal
+// and outages become visible on expiry; refresh fails closed without stale
+// authorization. No default, tenant, caller, directory or lineage rule changes.
+func NewCachedWorkloadResourceVerifier(pool *database.Pool, c Config, keys *keyring.Provider, policy oauth.WorkloadResourceVerificationConfig, cache oauth.ResourceCachePolicy) (*oauth.WorkloadResourceVerifier, error) {
+	if cache.Capacity <= 0 {
+		return nil, oauth.ErrInvalidRequest
+	}
+	return newWorkloadResourceVerifier(pool, c, keys, policy, cache)
+}
+
+func newWorkloadResourceVerifier(pool *database.Pool, c Config, keys *keyring.Provider, policy oauth.WorkloadResourceVerificationConfig, cache oauth.ResourceCachePolicy) (*oauth.WorkloadResourceVerifier, error) {
 	policy, err := policy.Validated()
 	if err != nil || c.Protocol.WorkloadExchange == nil {
 		return nil, oauth.ErrInvalidRequest
@@ -44,7 +64,11 @@ func NewWorkloadResourceVerifier(pool *database.Pool, c Config, keys *keyring.Pr
 	if !machine || !trustContext || !directory {
 		return nil, oauth.ErrInvalidRequest
 	}
-	return oauth.NewWorkloadResourceVerifier(policy, &workloadResourceReader{store: s, policy: policy, client: client})
+	reader := &workloadResourceReader{store: s, policy: policy, client: client}
+	if cache == (oauth.ResourceCachePolicy{}) {
+		return oauth.NewWorkloadResourceVerifier(policy, reader)
+	}
+	return oauth.NewCachedWorkloadResourceVerifier(policy, reader, cache)
 }
 
 type workloadResourceReader struct {

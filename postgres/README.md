@@ -1234,7 +1234,16 @@ The verifier checks current native directory, workload, calling-client and
 root/parent authority. Use `RequireScope` on the returned machine principal
 immediately before the operation; it preserves the original read deadline.
 Apply business and row-owner policy separately. This profile does not select
-customer delegation, JWT, managed clients, or a positive cache.
+customer delegation, JWT, or managed clients. The ordinary constructor does
+not cache positive decisions.
+
+Select `NewCachedWorkloadResourceVerifier` separately to reuse a positive
+decision in the same process, for the same token and exact scope. Supply a
+bounded `ResourceCachePolicy` whose read, clock and decision budgets fit the
+ten-second reserve. A cache hit keeps the original evidence deadline and
+cannot outlive the access token. After expiry the verifier requires a real
+native read; a failed refresh denies rather than returning stale authority.
+No invalidation channel or shared cache is required.
 
 ## Optional own-consent profile installation
 

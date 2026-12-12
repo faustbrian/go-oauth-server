@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Expose explicit process-local caching for the native workload verifier.
+  Expired evidence requires a fresh native authority read.
+
 - Opt into strict workload resource verification against the native token,
   directory, workload, calling client and original delegation lineage.
 

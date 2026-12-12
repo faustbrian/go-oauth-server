@@ -113,11 +113,13 @@ type WorkloadResourceAccessReader interface {
 	ReadWorkloadResourceAccess(context.Context, string) (WorkloadResourceAccessProjection, error)
 }
 
-// WorkloadResourceVerifier owns immutable strict policy, with no background
-// work, cache or pool ownership. Each Verify call invokes its native reader.
+// WorkloadResourceVerifier owns immutable machine policy, with no background
+// work or pool ownership. NewWorkloadResourceVerifier is strict; only the
+// explicit cached constructor permits bounded process-local positive reuse.
 type WorkloadResourceVerifier struct {
 	config WorkloadResourceVerificationConfig
 	reader WorkloadResourceAccessReader
+	cache  *resourceDecisionCache[WorkloadResourcePrincipal]
 }
 
 func (*WorkloadResourceVerifier) Format(f fmt.State, _ rune) {
@@ -128,11 +130,35 @@ func (*WorkloadResourceVerifier) Format(f fmt.State, _ rune) {
 // Applications normally compose the native constructor rather than supplying
 // missing authority as callbacks. Invalid composition returns ErrInvalidRequest.
 func NewWorkloadResourceVerifier(c WorkloadResourceVerificationConfig, r WorkloadResourceAccessReader) (*WorkloadResourceVerifier, error) {
-	owned, err := c.Validated()
-	if err != nil || nilDependency(r) {
+	return newWorkloadResourceVerifier(c, r, ResourceCachePolicy{})
+}
+
+// NewCachedWorkloadResourceVerifier explicitly selects positive decision reuse
+// for one exact token/scope under the same frozen machine policy. Capacity must
+// be positive; policy uses ResourceCachePolicy's existing bounded store and
+// deployment reserve. Authority never lasts beyond the earliest original
+// read-start+20s or token expiry. MaximumDuration, ClockUncertainty and
+// DecisionRaceBudget must fit the separate 10s reserve, keeping the total
+// withdrawal bound at most 30s. Twenty seconds is an upper bound, not a TTL
+// guaranteed to every read. No raw tokens, shared cache or refresh worker are
+// retained. The strict constructor and its config remain unchanged.
+func NewCachedWorkloadResourceVerifier(c WorkloadResourceVerificationConfig, r WorkloadResourceAccessReader, policy ResourceCachePolicy) (*WorkloadResourceVerifier, error) {
+	if policy.Capacity <= 0 {
 		return nil, ErrInvalidRequest
 	}
-	return &WorkloadResourceVerifier{config: owned, reader: r}, nil
+	return newWorkloadResourceVerifier(c, r, policy)
+}
+
+func newWorkloadResourceVerifier(c WorkloadResourceVerificationConfig, r WorkloadResourceAccessReader, policy ResourceCachePolicy) (*WorkloadResourceVerifier, error) {
+	owned, err := c.Validated()
+	if err != nil || nilDependency(r) || !policy.valid(owned.MaximumDuration) {
+		return nil, ErrInvalidRequest
+	}
+	cache, err := newResourceDecisionCache[WorkloadResourcePrincipal](policy.Capacity)
+	if err != nil {
+		return nil, err
+	}
+	return &WorkloadResourceVerifier{config: owned, reader: r, cache: cache}, nil
 }
 
 // WorkloadResourcePrincipal is a scope-bound non-human machine decision, not a
@@ -185,6 +211,10 @@ func (p WorkloadResourcePrincipal) ReadStartedAt() time.Time { return p.start }
 // ValidUntil returns the original absolute deadline, without renewing it.
 func (p WorkloadResourcePrincipal) ValidUntil() time.Time { return p.until }
 
+func (p WorkloadResourcePrincipal) evidenceWindow() (time.Time, time.Time) {
+	return p.start, p.until
+}
+
 // RequireScope checks only the exact verified machine scope and original clock
 // window. It does not refresh native evidence or grant customer authorization.
 func (p WorkloadResourcePrincipal) RequireScope(scope string) (err error) {
@@ -204,8 +234,9 @@ func (p WorkloadResourcePrincipal) RequireScope(scope string) (err error) {
 }
 
 // Verify returns one scope-bound machine principal, or zero with an error.
-// Every call performs a fresh bounded native read; failure or cancellation
-// never falls back to a previously successful decision or returns metadata.
+// Strict calls perform a fresh bounded native read. Explicitly cached calls
+// reuse only the exact still-valid token/scope decision. Failure or cancellation
+// never renews evidence or returns partial metadata.
 func (v *WorkloadResourceVerifier) Verify(ctx context.Context, r ResourceVerifyRequest) (out WorkloadResourcePrincipal, err error) {
 	defer func() {
 		if recover() != nil {
@@ -227,6 +258,16 @@ func (v *WorkloadResourceVerifier) Verify(ctx context.Context, r ResourceVerifyR
 		return out, ErrInvalidScope
 	}
 	start := v.config.Clock.Now()
+	var key resourceCacheKey
+	if v.cache != nil {
+		key = v.cache.key(r.AccessToken, r.Scope)
+		if cached, ok := v.cache.load(key, start); ok {
+			if err := v.cache.checkDecision(ctx, key, cached, start, v.config.Clock); err != nil {
+				return out, err
+			}
+			return cached, nil
+		}
+	}
 	p, err := v.reader.ReadWorkloadResourceAccess(ctx, r.AccessToken)
 	if ctx.Err() != nil {
 		return out, ctx.Err()
@@ -262,9 +303,15 @@ func (v *WorkloadResourceVerifier) Verify(ctx context.Context, r ResourceVerifyR
 	lineage := p.Lineage
 	lineage.GrantID, lineage.RootID = strings.Clone(lineage.GrantID), strings.Clone(lineage.RootID)
 	lineage.ParentID, lineage.TokenID = strings.Clone(lineage.ParentID), strings.Clone(lineage.TokenID)
-	out = WorkloadResourcePrincipal{owner: c.Owner, workload: c.WorkloadID, tenant: c.TenantID, client: c.ClientID, clientVersion: c.ClientVersion, resource: c.Resource, scope: strings.Clone(r.Scope), lineage: lineage, start: p.ReadStartedAt, until: until, clock: c.Clock}
+	principal := WorkloadResourcePrincipal{owner: c.Owner, workload: c.WorkloadID, tenant: c.TenantID, client: c.ClientID, clientVersion: c.ClientVersion, resource: c.Resource, scope: strings.Clone(r.Scope), lineage: lineage, start: p.ReadStartedAt, until: until, clock: c.Clock}
+	if v.cache != nil {
+		v.cache.store(key, principal)
+		if err := v.cache.checkDecision(ctx, key, principal, start, v.config.Clock); err != nil {
+			return out, err
+		}
+	}
 	if ctx.Err() != nil {
 		return WorkloadResourcePrincipal{}, ctx.Err()
 	}
-	return out, nil
+	return principal, nil
 }

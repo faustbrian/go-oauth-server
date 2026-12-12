@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in bounded positive workload-decision reuse without renewing
+  original evidence or changing the default strict verifier.
+
 - Add a scope-bound workload resource principal for strict opaque-access
   verification without treating machine authority as customer delegation.
 

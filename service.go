@@ -759,6 +759,7 @@ const (
 	configuredTokenGrants tokenGrantSelection = iota
 	workloadExchangeOnly
 	modernUserAPIKeyExchangeOnly
+	modernOrganizationAPIKeyExchangeOnly
 )
 
 func (s *Service) token(ctx context.Context, request TokenRequest, selection tokenGrantSelection) (TokenResult, error) {
@@ -782,6 +783,9 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 	if selection == modernUserAPIKeyExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.ModernUserAPIKeyExchangeEnabled()) {
 		return out, ErrUnsupportedGrant
 	}
+	if selection == modernOrganizationAPIKeyExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.ModernOrganizationAPIKeyExchangeEnabled()) {
+		return out, ErrUnsupportedGrant
+	}
 	client, err := s.currentClient(ctx, request.ClientID)
 	if err != nil && request.ClientAuthentication.Method() != "none" {
 		return out, ErrInvalidClient
@@ -792,7 +796,7 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 	if selection == workloadExchangeOnly && client.Workload == nil {
 		return out, ErrUnsupportedGrant
 	}
-	if selection == modernUserAPIKeyExchangeOnly && !client.APIKeyExchange {
+	if (selection == modernUserAPIKeyExchangeOnly || selection == modernOrganizationAPIKeyExchangeOnly) && !client.APIKeyExchange {
 		return out, ErrUnsupportedGrant
 	}
 	// The OIDC child reads native UserInfo through the original uncomposed
@@ -871,6 +875,9 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 	command := TokenCommand{Request: request, Client: client.snapshot(), OIDC: issuer}
 	if requestKey == nil {
 		out, err = s.deps.Store.Token(ctx, command)
+	} else if selection == modernOrganizationAPIKeyExchangeOnly {
+		owner := s.deps.Store.(keyedModernOrganizationAPIKeyExchangeStore)
+		out, err = owner.ExchangeModernOrganizationAPIKeyAccessKeyed(ctx, command, *requestKey)
 	} else {
 		owner := s.deps.Store.(keyedModernUserAPIKeyExchangeStore)
 		out, err = owner.ExchangeModernUserAPIKeyAccessKeyed(ctx, command, *requestKey)

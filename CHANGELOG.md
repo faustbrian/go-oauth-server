@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add separate modern organization API-key exchange ingress and keyed recovery.
+  Preserve USER-only selectors and original USER intent bytes.
+
 - Add opt-in bounded positive workload-decision reuse without renewing
   original evidence or changing the default strict verifier.
 

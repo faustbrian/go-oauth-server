@@ -42,6 +42,11 @@ constructors. Its typed `OrganizationResourceVerifier` admits actual opaque
 access while keeping organization owner, API-key actor and Basic caller distinct.
 Creator removal does not revoke integration authority; current root/parent/owner
 withdrawal does. Existing USER configuration/principal shapes stay unchanged.
+An ingress for this profile selects `ModernOrganizationAPIKeyExchangeEnabled`
+and calls `ExchangeModernOrganizationAPIKeyAccess`. Use the separate
+`ModernOrganizationAPIKeyExchangeRecoveryEnabled` check and keyed method for
+original-request recovery. Committed replay never rediscloses tokens; a changed
+request cannot reuse the original key.
 
 `UserAPIKeyResourceVerifier` separately admits actual opaque access exchanged
 from modern USER-owned keys, including bounded access descendants. Its typed

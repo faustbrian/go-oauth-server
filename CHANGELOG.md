@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a scope-bound workload resource principal for strict opaque-access
+  verification without treating machine authority as customer delegation.
+
 - Add an optional native bearer-only UserInfo source and purpose-separated
   locator digest. Preserve client-bound token digests and existing UserInfo
   readers; a locator never authorizes disclosure.

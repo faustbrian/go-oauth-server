@@ -59,6 +59,10 @@ credential expiry. No algorithm fallback or new-key legacy issuance is enabled.
 The optional [restricted workload exchange profile](docs/workload-exchange.md)
 uses the standard RFC 8693 grant at `Service.Token`. It is distinct from private
 session exchange and does not enable customer, API-key or organization delegation.
+The strict workload resource verifier requires a trusted native reader for the
+original opaque token and current authority. Its scope-bound machine principal
+does not authenticate a human, choose a tenant on the caller's behalf, or cache
+a positive decision.
 
 The separate [human code-access exchange profile](docs/human-code-exchange.md)
 lets an explicitly selected configured Basic web client narrow its genuine

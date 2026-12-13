@@ -91,9 +91,10 @@ type HumanMembershipResourceAccessReader interface {
 // optional bounded decision cache. It borrows reader/clock for concurrent calls,
 // owns no pool or worker and never refreshes an expired principal in place.
 type HumanMembershipResourceVerifier struct {
-	config HumanMembershipResourceVerificationConfig
-	reader HumanMembershipResourceAccessReader
-	cache  *resourceDecisionCache[HumanMembershipResourcePrincipal]
+	config    HumanMembershipResourceVerificationConfig
+	reader    HumanMembershipResourceAccessReader
+	cache     *resourceDecisionCache[HumanMembershipResourcePrincipal]
+	wireLimit int
 }
 
 func (*HumanMembershipResourceVerifier) Format(f fmt.State, _ rune) {
@@ -104,6 +105,10 @@ func (*HumanMembershipResourceVerifier) Format(f fmt.State, _ rune) {
 // Applications normally use its native constructor, not substitute missing
 // authority with callbacks. Invalid composition returns ErrInvalidRequest.
 func NewHumanMembershipResourceVerifier(c HumanMembershipResourceVerificationConfig, r HumanMembershipResourceAccessReader) (*HumanMembershipResourceVerifier, error) {
+	return newHumanMembershipResourceVerifier(c, r, 2048)
+}
+
+func newHumanMembershipResourceVerifier(c HumanMembershipResourceVerificationConfig, r HumanMembershipResourceAccessReader, wireLimit int) (*HumanMembershipResourceVerifier, error) {
 	owned, err := c.Validated()
 	if err != nil || nilDependency(r) {
 		return nil, ErrInvalidRequest
@@ -112,7 +117,7 @@ func NewHumanMembershipResourceVerifier(c HumanMembershipResourceVerificationCon
 	if err != nil {
 		return nil, err
 	}
-	return &HumanMembershipResourceVerifier{config: owned, reader: r, cache: cache}, nil
+	return &HumanMembershipResourceVerifier{config: owned, reader: r, cache: cache, wireLimit: wireLimit}, nil
 }
 
 // HumanMembershipResourcePrincipal is an opaque scope-bound human-member
@@ -180,7 +185,7 @@ func (v *HumanMembershipResourceVerifier) Verify(ctx context.Context, r Resource
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
-	if !visible(r.AccessToken, 2048) {
+	if !visible(r.AccessToken, v.wireLimit) {
 		return out, ErrInvalidResourceToken
 	}
 	if len(r.Scope) > 128 || !v.config.Verification.Scopes.Contains(r.Scope) {
@@ -219,7 +224,7 @@ func (v *HumanMembershipResourceVerifier) Verify(ctx context.Context, r Resource
 	// contains only the already obtained immutable projection, not another lookup.
 	basePolicy := v.config.Verification
 	basePolicy.Cache = ResourceCachePolicy{}
-	baseVerifier, err := NewResourceVerifier(basePolicy, humanMembershipAccessProjectionReader{projection.Access})
+	baseVerifier, err := newResourceVerifier(basePolicy, humanMembershipAccessProjectionReader{projection.Access}, v.wireLimit)
 	if err != nil {
 		return out, err
 	}

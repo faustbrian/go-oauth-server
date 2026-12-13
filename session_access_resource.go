@@ -26,3 +26,13 @@ func NewSessionAccessResourceVerifier(c ResourceVerificationConfig, r SessionAcc
 	}
 	return newResourceVerifier(c, sessionAccessResourceAdapter{reader: r}, maximumCompactJWTBytes)
 }
+
+// NewSessionAccessHumanMembershipResourceVerifier selects the private session
+// JWT profile with exact selected-human membership verification. Its native
+// reader must authenticate the private JOSE purpose, durable issuance and
+// current membership; this selector changes only both resource admission limits
+// to the existing compact JWT bound. Ordinary opaque membership verification
+// and all original evidence deadlines remain unchanged.
+func NewSessionAccessHumanMembershipResourceVerifier(c HumanMembershipResourceVerificationConfig, r HumanMembershipResourceAccessReader) (*HumanMembershipResourceVerifier, error) {
+	return newHumanMembershipResourceVerifier(c, r, maximumCompactJWTBytes)
+}

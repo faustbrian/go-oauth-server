@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add opt-in human membership resource verification using exact organization,
+  user and live evidence without renewing the original cache deadline.
+
 - Add explicit legacy USER API-key exchange and original-operation-key
   recovery selectors. Keep modern USER and organization profiles separate.
 

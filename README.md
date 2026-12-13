@@ -146,6 +146,11 @@ replacement authentication engine.
   Its opaque result's `RequireScope` checks the demanded OAuth scope and original
   deadline before a selected resource read; it is not business authorization or
   an RFC7662 `Active` wrapper. Use the matching native `NewResourceVerifier`.
+- `NewHumanMembershipResourceVerifier` separately requires a trusted reader's
+  current membership evidence for the same human subject and selected
+  organization. Its bounded cache preserves the earliest original deadline
+  from access and membership. It does not select native membership-bearing
+  issuance or turn organization-owned keys into creator-owned credentials.
 - `UserAPIKeyResourceVerifier.Verify` admits opaque USER-key access with
   distinct tagged owner, API-key actor, caller and exact root/parent lineage.
   `RequireScope` retains one selected scope and original freshness; it is not

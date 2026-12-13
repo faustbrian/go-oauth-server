@@ -4,6 +4,8 @@
 
 - Add opt-in human membership resource verification using exact organization,
   user and live evidence without renewing the original cache deadline.
+  The explicit session-access selector accepts the existing compact JWT limit;
+  the ordinary opaque-token verifier retains its original limit.
 
 - Add explicit legacy USER API-key exchange and original-operation-key
   recovery selectors. Keep modern USER and organization profiles separate.

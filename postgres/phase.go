@@ -23,6 +23,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
+	organization "github.com/faustbrian/go-organization"
 	envelope "github.com/faustbrian/go-secret-envelope/v2"
 )
 
@@ -60,30 +61,31 @@ func (generatedArtifact) Format(s fmt.State, _ rune) {
 }
 
 type phase struct {
-	store             *Store
-	client            oauth.Client
-	input             phaseInput
-	browser           auth.BearerCredential
-	csrf              session.CSRFToken
-	observation       session.GetResult
-	consentCommand    oauth.ConsentCommand
-	consentUpdate     *oauth.ConsentUpdateExecution
-	clientManagement  *oauth.ClientManagementExecution
-	command           identity.Command
-	declaration, plan kernel.CommandPlan
-	counters          kernel.CommandCounterPlan
-	registry          *kernel.ContributorRegistry
-	coordinator       *kernel.Coordinator
-	output            preparedOutput
-	applied           bool
-	observedHistory   bool
-	metadataRecovery  bool
-	oidc              func(context.Context, oauth.OIDCClaimsInput) (oauth.OIDCClaimsProjection, error)
-	device            *deviceParticipant
-	deviceCodes       *devicePreparation
-	apiKeyObservation *apiKeyCurrentAuthority
-	sessionProof      *sessionProofPhase
-	sessionAccess     *sessionAccessPhase
+	store                 *Store
+	client                oauth.Client
+	input                 phaseInput
+	browser               auth.BearerCredential
+	csrf                  session.CSRFToken
+	observation           session.GetResult
+	consentCommand        oauth.ConsentCommand
+	consentUpdate         *oauth.ConsentUpdateExecution
+	clientManagement      *oauth.ClientManagementExecution
+	command               identity.Command
+	declaration, plan     kernel.CommandPlan
+	counters              kernel.CommandCounterPlan
+	registry              *kernel.ContributorRegistry
+	coordinator           *kernel.Coordinator
+	output                preparedOutput
+	applied               bool
+	observedHistory       bool
+	metadataRecovery      bool
+	oidc                  func(context.Context, oauth.OIDCClaimsInput) (oauth.OIDCClaimsProjection, error)
+	device                *deviceParticipant
+	deviceCodes           *devicePreparation
+	apiKeyObservation     *apiKeyCurrentAuthority
+	sessionProof          *sessionProofPhase
+	sessionAccess         *sessionAccessPhase
+	membershipObservation *organization.CredentialAuthorityObservation
 }
 
 var _ kernel.FeaturePreparationContributor = (*phase)(nil)
@@ -743,6 +745,9 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 			return identity.ForbiddenError{}
 		}
 		directory, credential, authorization, err := sessionpg.OriginalSessionAdmission(p.store.config.Session.Profile, original, b)
+		if p.membershipPolicy() != nil {
+			directory, credential, authorization, err = sessionpg.OriginalOrganizationPasswordSessionAdmission(p.store.config.Session.Profile, original, b)
+		}
 		if err != nil {
 			return err
 		}
@@ -767,7 +772,10 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 			if err := sessionpg.RequireSession(ctx, w, p.store.config.Session.Repository, original); err != nil {
 				return err
 			}
-			if i.Transition != createInteraction {
+			if err := p.requireSessionMembership(ctx, w, original); err != nil {
+				return err
+			}
+			if i.Transition != createInteraction && p.membershipPolicy() == nil {
 				var checked bool
 				for _, key := range p.store.config.CSRFKeys {
 					if original.CSRFState().Check(session.CSRFBinding{TenantID: g.Tenant, SessionID: p.sessionID(original), SessionVersion: p.sessionVersion(original)}, p.csrf, key) == nil {
@@ -993,7 +1001,7 @@ func (p *phase) checkConsent(ctx context.Context, w kernel.Work, final bool) err
 func (p *phase) sessionID(s session.Session) string      { b, _ := s.Bindings(); return b.SessionID }
 func (p *phase) sessionVersion(s session.Session) uint64 { b, _ := s.Bindings(); return b.Version }
 func (p *phase) checkBrowser(original session.Session) error {
-	if p.observation.ValidateAt(p.store.now()) != nil {
+	if p.observation.ValidateAt(p.privateSessionObservationTime()) != nil {
 		return identity.ForbiddenError{}
 	}
 	fields, err := sessionpg.OriginalSessionFields(p.observation.Session)
@@ -1082,7 +1090,7 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 		return nil, err
 	}
 	i := p.input
-	if p.browserRequired() && !p.store.now().Before(i.ObservationUntil) {
+	if p.browserRequired() && !p.privateSessionObservationTime().Before(i.ObservationUntil) {
 		return nil, identity.ForbiddenError{}
 	}
 	if i.ClientChange != nil && !p.registering() {
@@ -1314,6 +1322,10 @@ func (p *phase) restore(ctx context.Context, generation uint64, wire []byte, ini
 		return identity.ForbiddenError{}
 	}
 	if (out.SessionAccess != nil) != (p.sessionAccess != nil) || out.SessionAccess != nil && !p.sessionAccess.validIssuance(*out.SessionAccess) {
+		out.SessionProof.release()
+		return identity.ForbiddenError{}
+	}
+	if out.SessionAccess != nil && !sameJSON(out.SessionAccess.Membership, out.Input.Grant.SessionMembership) {
 		out.SessionProof.release()
 		return identity.ForbiddenError{}
 	}
@@ -1575,8 +1587,12 @@ func (p *phase) checkArtifactExpiry(ctx context.Context, w kernel.Work) error {
 		return err
 	}
 	if p.sessionProof != nil || p.sessionAccess != nil {
-		local := p.store.now()
-		life, err := privateProofLifetime(p.observation, now)
+		local := p.privateSessionObservationTime()
+		selected := ""
+		if membership := p.membershipPolicy(); membership != nil {
+			selected = string(membership.organization)
+		}
+		life, err := privateProofLifetimeProfile(p.observation, now, selected)
 		if err != nil || p.input.Grant.ExpiresAt.After(life.ExpiresAt) || !now.Before(p.input.ObservationUntil) ||
 			!local.Before(p.input.ObservationUntil) || !now.Before(p.input.Grant.ExpiresAt) || !local.Before(p.input.Grant.ExpiresAt) {
 			return identity.ForbiddenError{}

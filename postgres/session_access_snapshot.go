@@ -5,6 +5,7 @@ import (
 	identity "github.com/faustbrian/go-identity"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
+	organization "github.com/faustbrian/go-organization"
 )
 
 // sessionAccessSnapshot projects the exact source already held in the issuer's
@@ -20,8 +21,18 @@ func (s *Store) sessionAccessSnapshot(g grantRecord, subject string, grantVersio
 		return sessionAccessClaims{}, oauth.ErrAccessDenied
 	}
 	authority, err := source.Authority.Bindings()
-	if err != nil || authority.Organization.Present || authority.Factor.Present || authority.Passkey.Present {
+	if err != nil || authority.Factor.Present || authority.Passkey.Present {
 		return sessionAccessClaims{}, oauth.ErrAccessDenied
+	}
+	if authority.Organization.Present != (g.SessionMembership != nil) {
+		return sessionAccessClaims{}, oauth.ErrAccessDenied
+	}
+	if g.SessionMembership != nil {
+		m := g.SessionMembership
+		key, err := organization.OrganizationSessionScope(g.Tenant, m.OrganizationID)
+		if err != nil || !m.valid() || m.TenantID != g.Tenant || m.UserID != g.User || string(m.OrganizationID) != authority.ActiveOrganizationID || m.OrganizationVersion != authority.Organization.Binding.Version || key != authority.Organization.Binding.ScopeKey {
+			return sessionAccessClaims{}, oauth.ErrAccessDenied
+		}
 	}
 	if g.Workload != nil || g.APIKeySource != nil || g.CreatedAt.IsZero() || g.ExpiresAt.Nanosecond() != 0 {
 		return sessionAccessClaims{}, oauth.ErrAccessDenied
@@ -47,5 +58,6 @@ func (s *Store) sessionAccessSnapshot(g grantRecord, subject string, grantVersio
 		},
 		SigningCompromiseEpoch: 1, Purpose: "session_access", IssuedAt: g.CreatedAt.Unix(),
 		ExpiresAt: g.ExpiresAt.Unix(), Scopes: g.Scopes,
+		Membership: g.SessionMembership,
 	}, nil
 }

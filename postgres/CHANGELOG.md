@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind opt-in session access to the actual original organization membership
+  through grant, issuance and resource verification. Keep every live decision
+  inside its original bounded window, including warm-cache use.
+
 - Deny fresh imported USER key exchanges after the owner is blocked.
   Previously warmed resource decisions retain their original bounded cutoff
   when invalidation has not arrived.

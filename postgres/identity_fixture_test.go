@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -22,6 +24,7 @@ import (
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
+	capabilitypg "github.com/faustbrian/go-capability/postgres/identity"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/delivery"
@@ -59,6 +62,83 @@ type authenticatedPasswordFixture struct {
 	anotherUser                func() (auth.BearerCredential, session.CSRFToken)
 	anotherUserWithCredentials func(func(string, []byte)) (auth.BearerCredential, session.CSRFToken)
 	phoneInput                 *nativePhoneInput
+}
+
+func installFixtureNativeCapabilityHistory(t *testing.T, ctx context.Context, db *sql.DB) {
+	t.Helper()
+	backend, err := migrationdb.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned, err := backend.ForNamespace("identity_capability")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := migrations.NewFSSource(nativeCapabilityFixtureFiles{files: capabilitypg.Migrations()}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := migrations.NewRunner(source, owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatal("install immutable native capability history with its declared transaction modes", err)
+	}
+}
+
+// Borrow only immutable embedded capability files. The native source retains
+// parsing, inventory/size validation and original migration checksums.
+type nativeCapabilityFixtureFiles struct{ files fs.FS }
+
+func (f nativeCapabilityFixtureFiles) ReadDir(ctx context.Context, root string, limits migrations.SourceDirectoryLimits) ([]migrations.SourceEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	entries, err := fs.ReadDir(f.files, root)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > limits.MaxEntries {
+		return nil, migrations.ErrSourceLimit
+	}
+	result := make([]migrations.SourceEntry, 0, len(entries))
+	total := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if len(name) > limits.MaxNameBytes || len(name) > limits.MaxTotalNameBytes-total {
+			return nil, migrations.ErrSourceLimit
+		}
+		total += len(name)
+		result = append(result, migrations.SourceEntry{Name: name, Directory: entry.IsDir()})
+	}
+	return result, ctx.Err()
+}
+
+func (f nativeCapabilityFixtureFiles) ReadFile(ctx context.Context, name string, limit int) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	file, err := f.files.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > int64(limit) {
+		return nil, migrations.ErrSourceLimit
+	}
+	wire, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(wire) > limit {
+		return nil, migrations.ErrSourceLimit
+	}
+	return wire, ctx.Err()
 }
 
 // The explicit provider seam records at most one bounded rendered registration
@@ -154,6 +234,13 @@ func passwordFixtureWithSignupRecovery(t *testing.T, change bool, profileSchema 
 			t.Error("identity graph cleanup failed")
 		}
 	})
+	// Legacy Reference cannot place the capability owner's concurrent index in
+	// its transactional command. Install the complete pinned source through its
+	// real native runner first, preserving modes, SQL and owner ledger. Reference
+	// still selects and validates that same installed owner below. This matches
+	// the native split in reference/oauth_device_integration_test.go's
+	// proveReferenceCapabilityNativeSuffix; no schema or ledger is adopted.
+	installFixtureNativeCapabilityHistory(t, ctx, sqlDB)
 	modules := []reference.ModuleID{"identity/postgres", "identity/risk/postgres", "identity/otp/postgres", "identity/session/postgres", "identity/delivery/postgres", "authorization/postgres", "audit/postgres", "outbox/postgres", "outbox/postgres/identity", "rate-limit/postgres", "identity/password/postgres", "identity/mfa/postgres", "capability/postgres/identity"}
 	plan, err := graph.stores.ReferenceMigrationPlan(ctx, reference.ReferenceMigrationPlanRequest{Modules: modules})
 	if err != nil {

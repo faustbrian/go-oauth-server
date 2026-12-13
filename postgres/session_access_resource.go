@@ -18,6 +18,17 @@ import (
 // to ID, opaque OAuth or API-key credentials. Cache policy, when selected,
 // remains bounded by the original earliest authoritative read.
 func NewSessionAccessResourceVerifier(owner *SessionAccessService, policy oauth.ResourceVerificationConfig) (*oauth.ResourceVerifier, error) {
+	if owner != nil && owner.proofs != nil && owner.proofs.membership != nil {
+		return nil, oauth.ErrInvalidRequest
+	}
+	reader, err := newSessionAccessResourceReader(owner, policy)
+	if err != nil {
+		return nil, err
+	}
+	return oauth.NewSessionAccessResourceVerifier(reader.policy, reader)
+}
+
+func newSessionAccessResourceReader(owner *SessionAccessService, policy oauth.ResourceVerificationConfig) (*sessionAccessResourceReader, error) {
 	if owner == nil || owner.proofs == nil || owner.proofs.store == nil || owner.signer == nil {
 		return nil, oauth.ErrInvalidRequest
 	}
@@ -44,17 +55,25 @@ func NewSessionAccessResourceVerifier(owner *SessionAccessService, policy oauth.
 	if err != nil {
 		return nil, oauth.ErrInvalidRequest
 	}
-	return oauth.NewSessionAccessResourceVerifier(policy, &sessionAccessResourceReader{owner: owner, policy: policy, sessions: sessions, authority: policyStore})
+	return &sessionAccessResourceReader{owner: owner, policy: policy, sessions: sessions, authority: policyStore, membership: owner.proofs.membership}, nil
 }
 
 type sessionAccessResourceReader struct {
-	owner     *SessionAccessService
-	policy    oauth.ResourceVerificationConfig
-	sessions  *sessionpg.Repository
-	authority *authority.AuthorityStore
+	owner      *SessionAccessService
+	policy     oauth.ResourceVerificationConfig
+	sessions   *sessionpg.Repository
+	authority  *authority.AuthorityStore
+	membership *sessionAccessMembershipPolicy
 }
 
 func (r *sessionAccessResourceReader) ReadSessionAccessResource(ctx context.Context, wire string) (out oauth.ResourceAccessProjection, err error) {
+	if r.membership != nil {
+		return out, oauth.ErrInvalidResourceToken
+	}
+	return r.readSessionAccessResource(ctx, wire, nil)
+}
+
+func (r *sessionAccessResourceReader) readSessionAccessResource(ctx context.Context, wire string, member *oauth.HumanMembershipResourceEvidence) (out oauth.ResourceAccessProjection, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = oauth.ResourceAccessProjection{}, oauth.ErrUnavailable
@@ -90,11 +109,15 @@ func (r *sessionAccessResourceReader) ReadSessionAccessResource(ctx context.Cont
 		claims.ClientVersion != r.policy.ClientVersion || !scopeSubset(claims.Scopes, r.owner.proofs.config.Scopes) {
 		return out, oauth.ErrInvalidResourceToken
 	}
-	stored, err := s.readSessionAccessGrant(ctx, claims.TenantID, claims.GrantID)
+	stored, err := r.readStoredGrant(ctx, claims.TenantID, claims.GrantID)
 	if err != nil {
 		return out, err
 	}
 	if err := r.matchesIssuance(ctx, stored, proof, payload); err != nil {
+		return out, err
+	}
+	firstMembership, err := r.currentMembership(ctx, stored.Grant)
+	if err != nil {
 		return out, err
 	}
 	now, err := s.introspectionTime(ctx)
@@ -116,7 +139,11 @@ func (r *sessionAccessResourceReader) ReadSessionAccessResource(ctx context.Cont
 	}
 	// Repeat the joined native owner after the earlier authority reads, so
 	// late grant/consent/signing changes cannot enter a fresh positive window.
-	current, err := s.readSessionAccessGrant(ctx, claims.TenantID, claims.GrantID)
+	lastMembership, err := r.currentMembership(ctx, stored.Grant)
+	if err != nil {
+		return out, err
+	}
+	current, err := r.readStoredGrant(ctx, claims.TenantID, claims.GrantID)
 	if err != nil {
 		return out, err
 	}
@@ -131,10 +158,20 @@ func (r *sessionAccessResourceReader) ReadSessionAccessResource(ctx context.Cont
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
+	if r.membership != nil {
+		start = resourceExpiry(start, firstMembership.ReadStartedAt, lastMembership.ReadStartedAt)
+	}
 	if finished.Before(start) || !finished.Before(start.Add(20*time.Second)) {
 		return out, oauth.ErrUnavailable
 	}
 	until := resourceExpiry(start.Add(20*time.Second), expiry, stored.ConsentDeadline, sessionExpiry, credentialExpiry)
+	if r.membership != nil {
+		until = resourceExpiry(until, firstMembership.ValidUntil, lastMembership.ValidUntil)
+		if member == nil {
+			return out, oauth.ErrInvalidResourceToken
+		}
+		*member = firstMembership
+	}
 	if !now.Before(until) || !finished.Before(until) {
 		return out, oauth.ErrInvalidResourceToken
 	}

@@ -57,6 +57,7 @@ func (s *Store) sessionAccessScopeDigest(g grantRecord, consentVersion uint64, c
 		ConsentGeneration, ConsentVersion uint64
 		Scopes, Claims                    []string
 		Source                            []identity.FeatureField
+		Membership                        *sessionAccessMembershipSource `json:",omitempty"`
 	}{
 		Schema: 1, Configuration: s.identity,
 		Issuer: s.config.Protocol.Issuer.String(), Environment: s.config.Protocol.Environment, Policy: s.config.PolicyID,
@@ -64,6 +65,7 @@ func (s *Store) sessionAccessScopeDigest(g grantRecord, consentVersion uint64, c
 		ClientFingerprint: g.ClientFingerprint, Resource: g.Resource, ConsentID: g.ConsentID,
 		ConsentGeneration: g.ConsentGeneration, ConsentVersion: consentVersion,
 		Scopes: scopes, Claims: selectedClaims, Source: source,
+		Membership: g.SessionMembership,
 	}
 	wire, err := json.Marshal(frame)
 	if err != nil {

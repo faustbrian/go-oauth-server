@@ -231,6 +231,9 @@ func (s *Store) originalGrantAuthorityWithPolicy(ctx context.Context, g grantRec
 	}
 	binding := identity.CommandBinding{TenantID: g.Tenant, UserID: g.User, ActorID: identity.ActorID(g.User), ActorKind: authorization.SubjectUser}
 	directory, credential, policy, err := sessionpg.OriginalSessionAdmission(s.config.Session.Profile, original, binding)
+	if g.SessionMembership != nil {
+		directory, credential, policy, err = sessionpg.OriginalOrganizationPasswordSessionAdmission(s.config.Session.Profile, original, binding)
+	}
 	if err != nil {
 		return time.Time{}, oauth.ErrInvalidGrant
 	}

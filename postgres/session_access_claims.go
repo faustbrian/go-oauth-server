@@ -18,37 +18,40 @@ const sessionAccessClaimsWireLimit = 8192
 // sessionAccessClaims is only the private native password-browser projection.
 // Root and Parent name the same original session: this profile does not chain
 // exchanged tokens. Subject is the issuer-owned opaque subject, not a user ID.
-// No lookup commitment, authentication proof, CSRF, custom claim, optional
-// organization/factor/passkey or workload authority enters the access token.
+// No lookup commitment, authentication proof, CSRF, custom claim, factor/passkey
+// or workload authority enters the access token. Organization/member epochs are
+// present only for the explicit native membership profile; ordinary issuance
+// retains the original no-organization shape.
 // These scalar snapshots establish no current authorization. The consuming
 // owner must check exact configured issuer/environment/client/audience, consent,
 // durable issuance and current authorities, and cap expiry by configuration and
 // the source session before signing or accepting access. kid is header-only.
 type sessionAccessClaims struct {
-	Issuer                 string                      `json:"iss"`
-	Environment            string                      `json:"environment"`
-	Audience               string                      `json:"aud"`
-	Subject                string                      `json:"sub"`
-	TenantID               identity.TenantID           `json:"tenant_id"`
-	OwnerKind              authorization.SubjectKind   `json:"owner_kind"`
-	OwnerID                identity.UserID             `json:"owner_id"`
-	ActorKind              authorization.SubjectKind   `json:"actor_kind"`
-	ActorID                identity.ActorID            `json:"actor_id"`
-	ClientID               string                      `json:"client_id"`
-	ClientVersion          uint64                      `json:"client_version"`
-	GrantID                string                      `json:"jti"`
-	GrantVersion           uint64                      `json:"grant_version"`
-	ConsentID              string                      `json:"consent_id"`
-	ConsentVersion         uint64                      `json:"consent_version"`
-	ConsentGeneration      uint64                      `json:"consent_generation"`
-	Root                   sessionAccessClaimSource    `json:"root"`
-	Parent                 sessionAccessClaimSource    `json:"parent"`
-	Authority              sessionAccessClaimAuthority `json:"authority"`
-	SigningCompromiseEpoch uint64                      `json:"signing_compromise_epoch"`
-	Purpose                string                      `json:"purpose"`
-	IssuedAt               int64                       `json:"iat"`
-	ExpiresAt              int64                       `json:"exp"`
-	Scopes                 []string                    `json:"scopes"`
+	Issuer                 string                         `json:"iss"`
+	Environment            string                         `json:"environment"`
+	Audience               string                         `json:"aud"`
+	Subject                string                         `json:"sub"`
+	TenantID               identity.TenantID              `json:"tenant_id"`
+	OwnerKind              authorization.SubjectKind      `json:"owner_kind"`
+	OwnerID                identity.UserID                `json:"owner_id"`
+	ActorKind              authorization.SubjectKind      `json:"actor_kind"`
+	ActorID                identity.ActorID               `json:"actor_id"`
+	ClientID               string                         `json:"client_id"`
+	ClientVersion          uint64                         `json:"client_version"`
+	GrantID                string                         `json:"jti"`
+	GrantVersion           uint64                         `json:"grant_version"`
+	ConsentID              string                         `json:"consent_id"`
+	ConsentVersion         uint64                         `json:"consent_version"`
+	ConsentGeneration      uint64                         `json:"consent_generation"`
+	Root                   sessionAccessClaimSource       `json:"root"`
+	Parent                 sessionAccessClaimSource       `json:"parent"`
+	Authority              sessionAccessClaimAuthority    `json:"authority"`
+	SigningCompromiseEpoch uint64                         `json:"signing_compromise_epoch"`
+	Purpose                string                         `json:"purpose"`
+	IssuedAt               int64                          `json:"iat"`
+	ExpiresAt              int64                          `json:"exp"`
+	Scopes                 []string                       `json:"scopes"`
+	Membership             *sessionAccessMembershipSource `json:"membership,omitempty"`
 }
 
 // Record versions and authority versions are independent dimensions. Session
@@ -126,6 +129,9 @@ func validSessionAccessClaims(c sessionAccessClaims) bool {
 	}
 	if c.OwnerKind != authorization.SubjectUser || c.ActorKind != authorization.SubjectUser ||
 		c.ActorID != identity.ActorID(c.OwnerID) {
+		return false
+	}
+	if c.Membership != nil && (!c.Membership.valid() || c.Membership.TenantID != c.TenantID || c.Membership.UserID != c.OwnerID) {
 		return false
 	}
 	if c.ClientVersion == 0 || c.GrantVersion == 0 || c.ConsentVersion == 0 || c.ConsentGeneration == 0 ||

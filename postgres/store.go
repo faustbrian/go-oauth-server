@@ -70,11 +70,12 @@ type grantRecord struct {
 	Scopes               []string
 	Resource             string
 	CreatedAt, ExpiresAt time.Time
-	Workload             *workloadSource    `json:",omitempty"`
-	ConsentID            string             `json:",omitempty"`
-	ConsentGeneration    uint64             `json:",omitempty"`
-	Subject              *subjectBinding    `json:",omitempty"`
-	APIKeySource         *apiKeyGrantSource `json:",omitempty"`
+	Workload             *workloadSource                `json:",omitempty"`
+	ConsentID            string                         `json:",omitempty"`
+	ConsentGeneration    uint64                         `json:",omitempty"`
+	Subject              *subjectBinding                `json:",omitempty"`
+	APIKeySource         *apiKeyGrantSource             `json:",omitempty"`
+	SessionMembership    *sessionAccessMembershipSource `json:",omitempty"`
 }
 type artifactPayload struct {
 	Schema         uint32

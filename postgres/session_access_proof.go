@@ -19,6 +19,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
+	organization "github.com/faustbrian/go-organization"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -45,9 +46,10 @@ type SessionAccessProofConfig struct {
 // within the existing native OAuth transaction coordinator. The zero value
 // denies. No listener, pool, key, credential or background task is owned here.
 type SessionAccessProofService struct {
-	store  *Store
-	config SessionAccessProofConfig
-	client oauth.Client
+	store      *Store
+	config     SessionAccessProofConfig
+	client     oauth.Client
+	membership *sessionAccessMembershipPolicy
 }
 
 // NewSessionAccessProofService explicitly selects the preparatory profile.
@@ -74,6 +76,9 @@ func NewSessionAccessProofService(store *Store, c SessionAccessProofConfig) (*Se
 
 // SessionAccessProofRequest borrows an authenticated browser credential and
 // CSRF proof. A caller cannot select a client, subject, scope, or audience.
+// The explicit human-membership constructor instead requires a genuine native
+// organization-selected password bearer and a zero CSRF token; it never accepts
+// a cookie or manufactures replacement browser state.
 type SessionAccessProofRequest struct {
 	TenantID        identity.TenantID
 	Session         auth.BearerCredential
@@ -139,7 +144,7 @@ func (p *phase) generatePrivateSessionProof(ctx context.Context, generation uint
 	if phase == nil || p.input.Transition != prepareSessionAccessProof || phase.generated != 0 || !p.store.now().Before(i.Grant.ExpiresAt) {
 		return nil, identity.ForbiddenError{}
 	}
-	if _, err := privateProofLifetime(p.observation, p.store.now()); err != nil {
+	if _, err := phase.owner.proofLifetime(p.observation, p.store.now()); err != nil {
 		return nil, err
 	}
 	c := phase.owner.config
@@ -189,12 +194,14 @@ func sessionProofOperation() identity.FeatureOperation {
 }
 
 type sessionAccessBrowser struct {
-	observed        session.GetResult
-	client          oauth.Client
-	grant           grantRecord
-	consentVersion  uint64
-	consentDeadline time.Time
-	scopeDigest     [32]byte
+	observed         session.GetResult
+	client           oauth.Client
+	grant            grantRecord
+	consentVersion   uint64
+	consentDeadline  time.Time
+	scopeDigest      [32]byte
+	membership       *organization.CredentialAuthorityObservation
+	observationUntil time.Time
 }
 
 // readBrowser binds the same current browser, consent and scope for proof
@@ -203,17 +210,17 @@ type sessionAccessBrowser struct {
 func (s *SessionAccessProofService) readBrowser(ctx context.Context, r SessionAccessProofRequest, ttl time.Duration) (sessionAccessBrowser, error) {
 	var result sessionAccessBrowser
 	st := s.store
-	observed, err := st.recoverySession(ctx, RecoveryRequest{TenantID: r.TenantID, Session: r.Session})
+	observed, err := s.readPrivateSession(ctx, r)
 	if err != nil {
 		return result, publicError(ctx, err, oauth.ErrAccessDenied)
 	}
 	now := st.now()
-	lifetime, err := privateProofLifetime(observed, now)
+	lifetime, err := s.proofLifetime(observed, now)
 	if err != nil {
 		return result, err
 	}
 	browser, err := observed.Session.Bindings()
-	if err != nil || browser.TenantID != r.TenantID || !st.validPrivateProofCSRF(observed.Session, r.CSRF) {
+	if err != nil || browser.TenantID != r.TenantID || s.membership == nil && !st.validPrivateProofCSRF(observed.Session, r.CSRF) {
 		return result, oauth.ErrAccessDenied
 	}
 	client, err := st.checkedClient(ctx, s.client)
@@ -244,12 +251,26 @@ func (s *SessionAccessProofService) readBrowser(ctx context.Context, r SessionAc
 	grant := grantRecord{Tenant: r.TenantID, User: browser.UserID, ClientID: client.ID, ClientVersion: client.Version,
 		ClientFingerprint: clientFingerprint(client), Source: source, Scopes: s.config.Scopes, Resource: s.config.Resource,
 		ConsentID: consent.ID, ConsentGeneration: consent.Generation, CreatedAt: now, ExpiresAt: expires}
+	observationUntil := observed.ValidUntil()
+	var membership *organization.CredentialAuthorityObservation
+	if s.membership != nil {
+		current, err := s.membership.owner.CredentialAuthority().ObserveCredentialAuthority(ctx, organization.CredentialAuthorityQuery{TenantID: grant.Tenant, OrganizationID: s.membership.organization, ActorID: grant.User})
+		if err != nil {
+			return result, membershipAccessError(ctx, err)
+		}
+		original, err := sessionAccessMembershipFromObservation(grant, current, st.membershipObservationTime())
+		if err != nil {
+			return result, err
+		}
+		grant.SessionMembership, membership = &original, &current
+		observationUntil = resourceExpiry(observationUntil, current.ValidUntil)
+	}
 	digest, err := st.sessionAccessScopeDigest(grant, consent.Version, nil)
 	if err != nil {
 		return result, err
 	}
 	return sessionAccessBrowser{observed: observed, client: client, grant: grant, consentVersion: consent.Version,
-		consentDeadline: consentDeadline, scopeDigest: digest}, nil
+		consentDeadline: consentDeadline, scopeDigest: digest, membership: membership, observationUntil: observationUntil}, nil
 }
 
 // Prepare checks fresh current session, selected client/consent and CSRF before
@@ -262,7 +283,7 @@ func (s *SessionAccessProofService) Prepare(ctx context.Context, r SessionAccess
 			err = oauth.ErrUnavailable
 		}
 	}()
-	if s == nil || s.store == nil || ctx == nil || r.Origin != s.store.config.Protocol.Issuer.String() || !boundedText(r.Network, 128) || r.CSRF == (session.CSRFToken{}) {
+	if s == nil || s.store == nil || ctx == nil || r.Origin != s.store.config.Protocol.Issuer.String() || !boundedText(r.Network, 128) || s.membership == nil && r.CSRF == (session.CSRFToken{}) {
 		return out, oauth.ErrInvalidRequest
 	}
 	st := s.store
@@ -280,10 +301,10 @@ func (s *SessionAccessProofService) Prepare(ctx context.Context, r SessionAccess
 	if err != nil {
 		return out, err
 	}
-	p := &phase{store: st, client: browser.client, browser: r.Session, csrf: r.CSRF, observation: browser.observed,
+	p := &phase{store: st, client: browser.client, browser: r.Session, csrf: r.CSRF, observation: browser.observed, membershipObservation: browser.membership,
 		sessionProof: &sessionProofPhase{owner: s, consentVersion: browser.consentVersion, consentDeadline: browser.consentDeadline, scopeDigest: browser.scopeDigest},
 		input: phaseInput{Schema: 1, Configuration: st.identity, Transition: prepareSessionAccessProof, Grant: browser.grant,
-			Scopes: s.config.Scopes, CreatedAt: browser.grant.CreatedAt, ObservationUntil: browser.observed.ValidUntil(), Intent: intentDigest, Network: r.Network}}
+			Scopes: s.config.Scopes, CreatedAt: browser.grant.CreatedAt, ObservationUntil: browser.observationUntil, Intent: intentDigest, Network: r.Network}}
 	p.bind("", sessionAccessProofOperation, "")
 	if err := st.coordinator(p); err != nil {
 		return out, err
@@ -316,7 +337,7 @@ func (s *SessionAccessProofService) Prepare(ctx context.Context, r SessionAccess
 		out.Completion.Replayed = true
 		return out, nil
 	}
-	if p.output.SessionProof == nil || ctx.Err() != nil || !st.now().Before(p.input.ObservationUntil) || !st.now().Before(p.input.Grant.ExpiresAt) {
+	if p.output.SessionProof == nil || ctx.Err() != nil || !s.observationTime().Before(p.input.ObservationUntil) || !st.now().Before(p.input.Grant.ExpiresAt) {
 		return out, oauth.ErrAccessDenied
 	}
 	proof, err := capability.ParseProof(string(p.output.SessionProof.Proof), capability.DefaultLimits())
@@ -328,6 +349,19 @@ func (s *SessionAccessProofService) Prepare(ctx context.Context, r SessionAccess
 }
 
 func privateProofLifetime(observed session.GetResult, now time.Time) (session.Lifetime, error) {
+	return privateProofLifetimeProfile(observed, now, "")
+}
+
+func (s *SessionAccessProofService) proofLifetime(observed session.GetResult, now time.Time) (session.Lifetime, error) {
+	selected := ""
+	if s.membership != nil {
+		selected = string(s.membership.organization)
+		now = s.observationTime()
+	}
+	return privateProofLifetimeProfile(observed, now, selected)
+}
+
+func privateProofLifetimeProfile(observed session.GetResult, now time.Time, selected string) (session.Lifetime, error) {
 	denied := func() (session.Lifetime, error) { return session.Lifetime{}, oauth.ErrAccessDenied }
 	if observed.ValidateAt(now) != nil {
 		return denied()
@@ -337,8 +371,11 @@ func privateProofLifetime(observed session.GetResult, now time.Time) (session.Li
 		return denied()
 	}
 	a, err := s.Authority.Bindings()
-	if err != nil || a.Organization.Present || a.Factor.Present || a.Passkey.Present ||
+	if err != nil || a.Organization.Present != (selected != "") || a.ActiveOrganizationID != selected || a.Factor.Present || a.Passkey.Present ||
 		s.Authentication.Kind != session.AuthenticationVerified || s.Authentication.Proof.Method != "password" || s.Authentication.Proof.Assurance != authv3.AssuranceSingleFactor {
+		return denied()
+	}
+	if selected != "" && observed.Session.CSRFState() != (session.CSRFState{}) {
 		return denied()
 	}
 	proofTime := s.Authentication.Proof.IssuedAt

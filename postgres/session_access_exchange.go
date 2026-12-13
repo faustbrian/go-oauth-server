@@ -181,10 +181,10 @@ func (s *SessionAccessService) SessionToken(ctx context.Context, r SessionTokenR
 	if err != nil {
 		return out, err
 	}
-	p := &phase{store: st, client: browser.client, browser: r.Session, csrf: r.CSRF, observation: browser.observed,
+	p := &phase{store: st, client: browser.client, browser: r.Session, csrf: r.CSRF, observation: browser.observed, membershipObservation: browser.membership,
 		sessionAccess: &sessionAccessPhase{owner: s, participant: capabilitypg.NewParticipant(), consentVersion: browser.consentVersion, consentDeadline: browser.consentDeadline},
 		input: phaseInput{Schema: 1, Configuration: st.identity, Transition: issueSessionAccess, Grant: grant,
-			Scopes: grant.Scopes, CreatedAt: grant.CreatedAt, ObservationUntil: browser.observed.ValidUntil(), Intent: intentDigest, Network: r.Network}}
+			Scopes: grant.Scopes, CreatedAt: grant.CreatedAt, ObservationUntil: browser.observationUntil, Intent: intentDigest, Network: r.Network}}
 	p.bind("", sessionAccessOperationID, grant.ID)
 	if err := st.coordinator(p); err != nil {
 		return out, err
@@ -235,7 +235,7 @@ func (s *SessionAccessService) SessionToken(ctx context.Context, r SessionTokenR
 		out.Completion.Replayed = true
 		return out, nil
 	}
-	if ctx.Err() != nil || !st.now().Before(p.input.ObservationUntil) || !st.now().Before(p.input.Grant.ExpiresAt) {
+	if ctx.Err() != nil || !s.proofs.observationTime().Before(p.input.ObservationUntil) || !st.now().Before(p.input.Grant.ExpiresAt) {
 		return out, oauth.ErrAccessDenied
 	}
 	out.AccessToken = p.sessionAccess.delivery
@@ -301,8 +301,9 @@ func (s *SessionAccessService) issuanceDigest(wire [32]byte, version uint32) (oa
 // sessionAccessIssuance is the only private JWT projection retained by native
 // preparation. Neither the signed JWT nor its unkeyed hash is persisted.
 type sessionAccessIssuance struct {
-	Digest oauth.TokenDigest
-	Kid    string
+	Digest     oauth.TokenDigest
+	Kid        string
+	Membership *sessionAccessMembershipSource `json:",omitempty"`
 }
 
 func (p *sessionAccessPhase) validIssuance(issued sessionAccessIssuance) bool {
@@ -310,7 +311,11 @@ func (p *sessionAccessPhase) validIssuance(issued sessionAccessIssuance) bool {
 		return false
 	}
 	_, retained := p.owner.config.DigestKeys[issued.Digest.KeyVersion]
-	return retained
+	selected := p.owner.proofs.membership
+	if selected == nil {
+		return retained && issued.Membership == nil
+	}
+	return retained && issued.Membership != nil && issued.Membership.valid() && issued.Membership.OrganizationID == selected.organization
 }
 
 func (p *phase) generateSessionAccess(ctx context.Context, generation uint64) (*sessionAccessIssuance, error) {
@@ -321,7 +326,7 @@ func (p *phase) generateSessionAccess(ctx context.Context, generation uint64) (*
 		!now.Before(g.ExpiresAt) || !now.Before(state.plan.ExpiresAt) {
 		return nil, identity.ForbiddenError{}
 	}
-	if _, err := privateProofLifetime(p.observation, now); err != nil {
+	if _, err := state.owner.proofs.proofLifetime(p.observation, now); err != nil {
 		return nil, err
 	}
 	s := state.owner
@@ -346,7 +351,7 @@ func (p *phase) generateSessionAccess(ctx context.Context, generation uint64) (*
 	if err != nil {
 		return nil, err
 	}
-	issued := sessionAccessIssuance{Digest: digest, Kid: kid}
+	issued := sessionAccessIssuance{Digest: digest, Kid: kid, Membership: g.SessionMembership}
 	if !state.validIssuance(issued) {
 		return nil, identity.ForbiddenError{}
 	}
@@ -406,5 +411,5 @@ func (s *Store) insertSessionAccessGrant(ctx context.Context, w kernel.Work, g g
 	if n != 1 {
 		return identity.ConflictError{}
 	}
-	return nil
+	return s.insertSessionAccessMembership(ctx, w, g, issued)
 }

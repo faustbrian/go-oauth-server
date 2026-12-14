@@ -15,13 +15,14 @@ import (
 // supplies its row decision, never a phase, command binding or prepared grant.
 // The core retains the registered contributor and the original durable shapes.
 type deviceInvocation struct {
-	client         oauth.Client
-	mutation       deviceMutation
-	command        identity.CommandID
-	network        string
-	authentication *clientAuthenticationSnapshot
-	codes          *devicePreparation
-	review         *deviceInvocationReview
+	client          oauth.Client
+	mutation        deviceMutation
+	command         identity.CommandID
+	network         string
+	authentication  *clientAuthenticationSnapshot
+	codes           *devicePreparation
+	review          *deviceInvocationReview
+	issuanceSession *deviceInvocationReview
 }
 
 type deviceInvocationReview struct {
@@ -56,6 +57,11 @@ func (s *Store) stageDeviceInvocation(ctx context.Context, in deviceInvocation, 
 	p := s.devicePhase(in.client, in.mutation, in.command, in.network, participant)
 	p.input.ClientAuthentication = in.authentication
 	p.deviceCodes = in.codes
+	if issuance := in.issuanceSession; issuance != nil {
+		p.browser = issuance.projection.Request.Session
+		p.observation = issuance.projection.Session
+		p.input.ObservationUntil = issuance.projection.Session.ValidUntil()
+	}
 	if in.review == nil {
 		return p, nil
 	}
@@ -72,6 +78,9 @@ func (s *Store) stageDeviceInvocation(ctx context.Context, in deviceInvocation, 
 	}
 	p.input.Grant.User = b.UserID
 	p.input.Grant.Source = source
+	if subject := in.mutation.Issuance; subject != nil && b.UserID != subject.User {
+		return nil, oauth.ErrAccessDenied
+	}
 	if in.mutation.Action == oauth.DeviceApprove {
 		p.input.Grant.Version = 1
 		p.input.Grant.CreatedAt = p.input.CreatedAt
@@ -103,6 +112,9 @@ func (s *Store) devicePhase(c oauth.Client, m deviceMutation, id identity.Comman
 		g = *r.Details.Grant
 		g.Source = slices.Clone(g.Source)
 		g.Scopes = slices.Clone(g.Scopes)
+	} else if m.Issuance != nil {
+		g.User = m.Issuance.User
+		g.Source = slices.Clone(m.Issuance.Source)
 	}
 	p := &phase{store: s, client: c, device: participant, input: phaseInput{Schema: 1, Configuration: s.identity, Transition: deviceTransition(m.Action), Grant: g, Scopes: slices.Clone(r.Details.Scopes), CreatedAt: s.now(), Intent: s.intent("device-command-v1", deviceOperationFor(m.Action), string(id), r.ID, network), Network: network, Device: &m}}
 	p.bind(id, deviceOperationFor(m.Action), r.ID)

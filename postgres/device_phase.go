@@ -46,6 +46,7 @@ type deviceMutation struct {
 	Action        oauth.DeviceAction
 	Before, After deviceRecord
 	Condition     oauth.DeviceCondition
+	Issuance      *DeviceIssuanceSubject `json:",omitempty"`
 }
 type devicePreparation struct{ Wire, UserCode string }
 
@@ -171,6 +172,47 @@ func (p *phase) checkDevice(ctx context.Context, w kernel.Work, final bool) erro
 	if m.Action == oauth.DeviceIssue {
 		r = m.After
 	}
+	if m.Issuance != nil {
+		if _, ok := p.device.storage.(deviceIssuanceStorage); !ok {
+			return identity.ForbiddenError{}
+		}
+		if r.Details.Grant != nil && r.Details.Grant.User != m.Issuance.User {
+			return identity.ForbiddenError{}
+		}
+		if m.Action == oauth.DeviceIssue {
+			if err := p.checkDeviceIssuanceSource(ctx, w, now); err != nil {
+				return err
+			}
+		} else if m.Action == oauth.DevicePoll || m.Action == oauth.DeviceCancel {
+			if r.Details.Grant == nil {
+				if err := p.checkDeviceSource(ctx, w, now, false); err != nil {
+					return err
+				}
+			}
+		}
+		if (m.Action == oauth.DeviceApprove || m.Action == oauth.DeviceDeny) && p.input.Grant.User != m.Issuance.User {
+			return identity.ForbiddenError{}
+		}
+		if m.Action == oauth.DeviceApprove || m.Action == oauth.DeviceDeny {
+			original, err := sessionpg.OriginalSessionFromFields(r.Tenant, m.Issuance.User, m.Issuance.Source)
+			if err != nil {
+				return identity.ForbiddenError{}
+			}
+			directory, credential, policy, err := sessionpg.OriginalSessionAdmission(p.store.config.Session.Profile, original, p.input.Binding)
+			if err != nil {
+				return err
+			}
+			if err := w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
+				return err
+			}
+			if _, err := w.RequireActiveActorCredential(ctx, p, credential); err != nil {
+				return err
+			}
+			if err := w.RequireActiveActorAuthorization(ctx, p, policy); err != nil {
+				return err
+			}
+		}
+	}
 	if m.Action == oauth.DeviceIssue && (now.Before(r.CreatedAt) || !now.Before(r.ExpiresAt)) {
 		return identity.ForbiddenError{}
 	}
@@ -198,7 +240,13 @@ func (p *phase) checkDevice(ctx context.Context, w kernel.Work, final bool) erro
 		if final && p.applied {
 			expected = m.After
 		}
-		if err := p.device.storage.RequireRecord(ctx, w, r, expected); err != nil {
+		var err error
+		if m.Issuance != nil {
+			err = p.device.storage.(deviceIssuanceStorage).RequireIssuanceRecord(ctx, w, r, expected, m.Issuance)
+		} else {
+			err = p.device.storage.RequireRecord(ctx, w, r, expected)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -250,6 +298,12 @@ func (p *phase) checkDevice(ctx context.Context, w kernel.Work, final bool) erro
 	now, err = w.DatabaseTime(ctx)
 	if err != nil {
 		return err
+	}
+	if m.Action == oauth.DeviceIssue && m.Issuance != nil {
+		projection := oauth.DeviceSessionProjection{Request: oauth.DeviceSessionSourceRequest{TenantID: r.Tenant, Session: p.browser}, Session: p.observation}
+		if projection.ValidateAt(now) != nil || projection.ValidateAt(p.store.now()) != nil || !now.Before(p.input.ObservationUntil) || !now.Before(r.ExpiresAt) {
+			return identity.ForbiddenError{}
+		}
 	}
 	if m.Action == oauth.DeviceApprove || m.Action == oauth.DeviceDeny || m.Condition == oauth.DeviceSucceeded {
 		if !now.Before(r.ExpiresAt) {
@@ -394,7 +448,61 @@ func (p *phase) mutateDevice(ctx context.Context, w kernel.Work) error {
 		}
 	}
 	life := p.lifecycle()
-	return p.device.storage.Apply(ctx, w, *m, DeviceEffect{Binding: p.input.Binding, Lifecycle: life, Digest: effectDigest(p.input.Binding, p.registration(), life)})
+	effect := DeviceEffect{Binding: p.input.Binding, Lifecycle: life, Digest: effectDigest(p.input.Binding, p.registration(), life)}
+	mutation := DeviceMutation{Action: m.Action, Before: m.Before, After: m.After, Condition: m.Condition}
+	if m.Issuance != nil {
+		return p.device.storage.(deviceIssuanceStorage).ApplyIssuance(ctx, w, mutation, effect, m.Issuance)
+	}
+	return p.device.storage.Apply(ctx, w, mutation, effect)
+}
+
+func (p *phase) checkDeviceIssuanceSource(ctx context.Context, w kernel.Work, now time.Time) error {
+	g := p.input.Grant
+	original, err := sessionpg.OriginalSessionFromFields(g.Tenant, g.User, g.Source)
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	directory, credential, policy, err := sessionpg.OriginalDeviceIssuanceAdmission(p.store.config.Session.Profile, original, p.input.Binding)
+	if err != nil {
+		return err
+	}
+	if err := w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
+		return err
+	}
+	if _, err := w.RequireOAuthDeviceIssuanceSource(ctx, p, credential, policy); err != nil {
+		return err
+	}
+	projection := oauth.DeviceSessionProjection{Request: oauth.DeviceSessionSourceRequest{TenantID: g.Tenant, Session: p.browser}, Session: p.observation}
+	if projection.ValidateAt(now) != nil || projection.ValidateAt(p.store.now()) != nil || !now.Before(p.input.ObservationUntil) {
+		return identity.ForbiddenError{}
+	}
+	fields, err := sessionpg.OriginalSessionFields(p.observation.Session)
+	if err != nil || !sameJSON(fields, g.Source) {
+		return identity.ForbiddenError{}
+	}
+	bindings, err := original.Bindings()
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	token, err := session.ParseToken(p.browser.Token())
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	matched := false
+	for _, key := range p.store.config.Session.Validation.LookupKeys {
+		digest, err := token.Digest(key, string(bindings.TenantID))
+		if err == nil && digest.KeyVersion == bindings.Lookup.KeyVersion && hmac.Equal(digest.Sum[:], bindings.Lookup.Sum[:]) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		return identity.ForbiddenError{}
+	}
+	// This remains a client-owned anonymous command, not a browser command.
+	// The native observation authenticated the exact bearer; lock its original
+	// session here without inventing a human actor or requiring approval CSRF.
+	return sessionpg.RequireSession(ctx, w, p.store.config.Session.Repository, original)
 }
 
 func (p *phase) recoverDeviceParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {

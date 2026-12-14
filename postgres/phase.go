@@ -1613,7 +1613,7 @@ func (p *phase) checkArtifactExpiry(ctx context.Context, w kernel.Work) error {
 	} else if p.input.ClientChange != nil && (p.clientManagement == nil || p.clientManagement.ValidateAt(now) != nil || !now.Before(p.input.ObservationUntil)) {
 		return identity.ForbiddenError{}
 	}
-	if p.input.Device != nil && (p.input.Device.Action == oauth.DeviceApprove || p.input.Device.Action == oauth.DeviceDeny) {
+	if p.input.Device != nil && (p.input.Device.Action == oauth.DeviceApprove || p.input.Device.Action == oauth.DeviceDeny || p.input.Device.Action == oauth.DeviceIssue && p.input.Device.Issuance != nil) {
 		review := oauth.DeviceSessionProjection{Request: oauth.DeviceSessionSourceRequest{TenantID: p.input.Grant.Tenant, Session: p.browser}, Session: p.observation}
 		if review.ValidateAt(now) != nil || review.ValidateAt(p.store.now()) != nil || !now.Before(p.input.ObservationUntil) {
 			return identity.ForbiddenError{}

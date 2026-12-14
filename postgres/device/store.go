@@ -9,6 +9,7 @@ import (
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
+	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 	postgres "github.com/faustbrian/go-oauth-server/postgres"
 	rate "github.com/faustbrian/go-rate-limit/v2"
@@ -54,26 +55,26 @@ func (d *Store) admitRate(ctx context.Context, network string, poll bool) error 
 	return nil
 }
 
-func (d *Store) lookup(ctx context.Context, wire, client string, user bool) (postgres.DeviceRecord, error) {
+func (d *Store) lookup(ctx context.Context, wire, client string, user bool) (postgres.DeviceIssuanceEnvelope, error) {
 	pool, _ := d.core.DeviceSQL()
 	for _, key := range d.config.LookupKeys {
 		digest, err := d.digest(key, wire, client, user)
 		if err != nil {
-			return postgres.DeviceRecord{}, oauth.ErrAccessDenied
+			return postgres.DeviceIssuanceEnvelope{}, oauth.ErrAccessDenied
 		}
 		r, err := d.storage.lookup(ctx, pool, d.config.Policy.TenantID, digest, user)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
 		if err != nil {
-			return postgres.DeviceRecord{}, postgres.DeviceError(ctx, err)
+			return postgres.DeviceIssuanceEnvelope{}, postgres.DeviceError(ctx, err)
 		}
 		if r.Details.Policy != d.config.Policy || r.Details.Issuer != d.env.Issuer.String() || r.Details.Environment != d.env.Environment || r.Details.Resource != d.env.Resource || !user && r.ClientID != client {
-			return postgres.DeviceRecord{}, oauth.ErrAccessDenied
+			return postgres.DeviceIssuanceEnvelope{}, oauth.ErrAccessDenied
 		}
 		return r, nil
 	}
-	return postgres.DeviceRecord{}, oauth.ErrAccessDenied
+	return postgres.DeviceIssuanceEnvelope{}, oauth.ErrAccessDenied
 }
 func (d *Store) currentClient(ctx context.Context, r postgres.DeviceRecord) (oauth.Client, error) {
 	c, err := d.core.Client(ctx, r.ClientID)
@@ -104,14 +105,46 @@ func (d *Store) ExecuteDevice(ctx context.Context, e oauth.DeviceExecution) (out
 		return out, oauth.ErrInvalidRequest
 	}
 	if e.Action == oauth.DeviceIssue {
-		return d.issue(ctx, e)
+		return d.issue(ctx, e, nil)
 	}
 	if e.Action == oauth.DeviceApprove || e.Action == oauth.DeviceDeny {
 		return d.decide(ctx, e)
 	}
 	return d.poll(ctx, e)
 }
-func (d *Store) issue(ctx context.Context, e oauth.DeviceExecution) (oauth.DeviceResult, error) {
+
+// ExecuteDeviceForSession explicitly selects native subject prebinding. It
+// authenticates the real original session without importing approval or CSRF.
+func (d *Store) ExecuteDeviceForSession(ctx context.Context, e oauth.DeviceExecution, source oauth.DeviceSessionProjection) (out oauth.DeviceResult, err error) {
+	defer func() {
+		if recover() != nil {
+			out = oauth.DeviceResult{Completion: oauth.Completion{Outcome: identity.CommitOutcomeUnknown, CommandID: out.Completion.CommandID}}
+			err = oauth.ErrUnavailable
+		}
+	}()
+	ctx, stop, err := d.bounded(ctx)
+	if err != nil {
+		return out, err
+	}
+	defer stop()
+	if e.Policy != d.config.Policy || e.Action != oauth.DeviceIssue || !postgres.DeviceText(e.Network, 128) {
+		return out, oauth.ErrInvalidRequest
+	}
+	observed, err := d.core.ObserveDeviceReview(ctx, source, session.CSRFToken{}, "", false)
+	if err != nil {
+		return out, err
+	}
+	out, err = d.issue(ctx, e, &postgres.DeviceReview{Projection: source, Observed: observed})
+	if err != nil {
+		return out, err
+	}
+	if _, err := d.core.ObserveDeviceReview(ctx, source, session.CSRFToken{}, "", false); err != nil {
+		return oauth.DeviceResult{Completion: out.Completion}, err
+	}
+	return out, nil
+}
+
+func (d *Store) issue(ctx context.Context, e oauth.DeviceExecution, source *postgres.DeviceReview) (oauth.DeviceResult, error) {
 	if e.DeviceCode != "" || e.UserCode != "" || e.Session.Request.Session.Token() != "" || e.GeneratedUserCode == "" {
 		return oauth.DeviceResult{}, oauth.ErrInvalidRequest
 	}
@@ -154,7 +187,26 @@ func (d *Store) issue(ctx context.Context, e oauth.DeviceExecution) (oauth.Devic
 		return oauth.DeviceResult{}, postgres.DeviceError(ctx, err)
 	}
 	r := postgres.DeviceRecord{ID: string(id), Tenant: d.config.Policy.TenantID, ClientID: c.ID, LookupVersion: d.active.Version(), DeviceDigest: digest.Sum, UserDigest: user.Sum, State: "pending", Version: 1, LastCommand: id, CreatedAt: now, ExpiresAt: now.Add(d.config.Policy.TTL), NextPollAt: now.Add(d.config.Policy.PollInterval), Interval: d.config.Policy.PollInterval, Details: postgres.DeviceDetails{Policy: d.config.Policy, Issuer: d.env.Issuer.String(), Environment: d.env.Environment, Resource: c.Resource, ClientVersion: c.Version, ClientFingerprint: postgres.DeviceClientFingerprint(c), Scopes: selected, GlobalAuthorityID: directory.Query.GlobalAuthorityID, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion}}
-	return d.core.Execute(ctx, postgres.DeviceInvocation{Client: c, Mutation: postgres.DeviceMutation{Action: e.Action, After: r}, Command: id, Network: e.Network, Authentication: proof, Codes: &postgres.DevicePreparation{Wire: wire, UserCode: e.GeneratedUserCode}})
+	invocation := postgres.DeviceInvocation{Client: c, Mutation: postgres.DeviceMutation{Action: e.Action, After: r}, Command: id, Network: e.Network, Authentication: proof, Codes: &postgres.DevicePreparation{Wire: wire, UserCode: e.GeneratedUserCode}}
+	if source == nil {
+		return d.core.Execute(ctx, invocation)
+	}
+	bindings, err := source.Observed.Session.Bindings()
+	if err != nil || bindings.TenantID != r.Tenant {
+		return oauth.DeviceResult{}, oauth.ErrAccessDenied
+	}
+	fields, err := sessionpg.OriginalSessionFields(source.Observed.Session)
+	if err != nil {
+		return oauth.DeviceResult{}, oauth.ErrAccessDenied
+	}
+	return d.core.ExecuteIssuance(ctx, postgres.DeviceIssuanceInvocation{Invocation: invocation, Subject: &postgres.DeviceIssuanceSubject{User: bindings.UserID, Source: fields}, Session: source})
+}
+
+func (d *Store) execute(ctx context.Context, in postgres.DeviceInvocation, subject *postgres.DeviceIssuanceSubject) (oauth.DeviceResult, error) {
+	if subject != nil {
+		return d.core.ExecuteIssuance(ctx, postgres.DeviceIssuanceInvocation{Invocation: in, Subject: subject})
+	}
+	return d.core.Execute(ctx, in)
 }
 
 func (d *Store) decide(ctx context.Context, e oauth.DeviceExecution) (oauth.DeviceResult, error) {
@@ -169,7 +221,7 @@ func (d *Store) decide(ctx context.Context, e oauth.DeviceExecution) (oauth.Devi
 	if err != nil {
 		return oauth.DeviceResult{}, err
 	}
-	c, err := d.currentClient(ctx, r)
+	c, err := d.currentClient(ctx, r.DeviceRecord)
 	if err != nil {
 		return oauth.DeviceResult{}, postgres.DeviceError(ctx, err)
 	}
@@ -183,12 +235,12 @@ func (d *Store) decide(ctx context.Context, e oauth.DeviceExecution) (oauth.Devi
 	if err != nil {
 		return oauth.DeviceResult{}, oauth.ErrUnavailable
 	}
-	after := r
+	after := r.DeviceRecord
 	after.Version++
 	after.LastCommand = id
 	after.State = "denied"
-	m := postgres.DeviceMutation{Action: e.Action, Before: r, After: after, Condition: oauth.DeviceDenied}
-	out, err := d.core.Execute(ctx, postgres.DeviceInvocation{Client: c, Mutation: m, Command: id, Network: e.Network, Review: &postgres.DeviceReview{Projection: e.Session, Observed: observed, CSRF: e.CSRF}})
+	m := postgres.DeviceMutation{Action: e.Action, Before: r.DeviceRecord, After: after, Condition: oauth.DeviceDenied}
+	out, err := d.execute(ctx, postgres.DeviceInvocation{Client: c, Mutation: m, Command: id, Network: e.Network, Review: &postgres.DeviceReview{Projection: e.Session, Observed: observed, CSRF: e.CSRF}}, r.Subject)
 	if err != nil {
 		return out, err
 	}
@@ -214,7 +266,7 @@ func (d *Store) poll(ctx context.Context, e oauth.DeviceExecution) (oauth.Device
 	if err != nil {
 		return oauth.DeviceResult{}, err
 	}
-	if _, err := d.currentClient(ctx, r); err != nil {
+	if _, err := d.currentClient(ctx, r.DeviceRecord); err != nil {
 		return oauth.DeviceResult{}, postgres.DeviceError(ctx, err)
 	}
 	if r.State == "denied" || r.State == "cancelled" || r.State == "consumed" {
@@ -235,7 +287,7 @@ func (d *Store) poll(ctx context.Context, e oauth.DeviceExecution) (oauth.Device
 	if err != nil {
 		return oauth.DeviceResult{}, oauth.ErrUnavailable
 	}
-	after := r
+	after := r.DeviceRecord
 	after.Version++
 	after.LastCommand = id
 	condition := oauth.DevicePending
@@ -261,7 +313,7 @@ func (d *Store) poll(ctx context.Context, e oauth.DeviceExecution) (oauth.Device
 	default:
 		after.NextPollAt = now.Add(r.Interval)
 	}
-	return d.core.Execute(ctx, postgres.DeviceInvocation{Client: c, Mutation: postgres.DeviceMutation{Action: e.Action, Before: r, After: after, Condition: condition}, Command: id, Network: e.Network, Authentication: proof})
+	return d.execute(ctx, postgres.DeviceInvocation{Client: c, Mutation: postgres.DeviceMutation{Action: e.Action, Before: r.DeviceRecord, After: after, Condition: condition}, Command: id, Network: e.Network, Authentication: proof}, r.Subject)
 }
 
 // InspectDevice returns only a safe bounded prompt after shared abuse admission
@@ -291,24 +343,24 @@ func (d *Store) InspectDevice(ctx context.Context, e oauth.DeviceInspection) (ou
 	if err != nil {
 		return out, err
 	}
-	c, err := d.currentClient(ctx, r)
+	c, err := d.currentClient(ctx, r.DeviceRecord)
 	if err != nil {
 		return out, postgres.DeviceError(ctx, err)
 	}
-	if err := d.core.InspectCurrent(ctx, r, e.Session); err != nil {
+	if err := d.core.InspectIssuanceCurrent(ctx, r, e.Session); err != nil {
 		return out, err
 	}
 	again, err := d.lookup(ctx, e.UserCode, "", true)
-	if err != nil || !postgres.SameDeviceRecord(r, again) {
+	if err != nil || !postgres.SameDeviceRecord(r.DeviceRecord, again.DeviceRecord) || !postgres.SameDeviceIssuanceSubject(r.Subject, again.Subject) {
 		return out, oauth.ErrAccessDenied
 	}
-	if _, err := d.currentClient(ctx, again); err != nil {
+	if _, err := d.currentClient(ctx, again.DeviceRecord); err != nil {
 		return out, postgres.DeviceError(ctx, err)
 	}
 	if _, err := d.core.ObserveDeviceReview(ctx, e.Session, session.CSRFToken{}, "", false); err != nil {
 		return out, err
 	}
-	if err := d.core.InspectCurrent(ctx, again, e.Session); err != nil {
+	if err := d.core.InspectIssuanceCurrent(ctx, again, e.Session); err != nil {
 		return out, err
 	}
 	return oauth.DevicePrompt{ClientID: c.ID, ClientDisplay: c.ID, UserCode: e.UserCode, Resource: r.Details.Resource, Scopes: slices.Clone(r.Details.Scopes), ExpiresAt: r.ExpiresAt}, nil
@@ -334,7 +386,7 @@ func (d *Store) RecoverDevice(ctx context.Context, e oauth.DeviceRecovery) (out 
 	if _, err := identity.ParseCommandID(string(e.CommandID)); err != nil {
 		return out, oauth.ErrInvalidRequest
 	}
-	var r postgres.DeviceRecord
+	var r postgres.DeviceIssuanceEnvelope
 	var c oauth.Client
 	var observed session.GetResult
 	switch e.OperationID {
@@ -343,7 +395,7 @@ func (d *Store) RecoverDevice(ctx context.Context, e oauth.DeviceRecovery) (out 
 		if err == nil {
 			_, err = d.core.Authenticate(ctx, c, e.ClientAuthentication)
 		}
-		r = postgres.DeviceRecord{ID: string(e.CommandID), Tenant: d.config.Policy.TenantID, ClientID: c.ID}
+		r.DeviceRecord = postgres.DeviceRecord{ID: string(e.CommandID), Tenant: d.config.Policy.TenantID, ClientID: c.ID}
 	case "identity.oauth-server.device-token":
 		c, err = d.core.BoundClient(ctx, e.Client.Client)
 		if err == nil {
@@ -358,11 +410,11 @@ func (d *Store) RecoverDevice(ctx context.Context, e oauth.DeviceRecovery) (out 
 			r, err = d.lookup(ctx, e.UserCode, "", true)
 		}
 		if err == nil {
-			c, err = d.currentClient(ctx, r)
+			c, err = d.currentClient(ctx, r.DeviceRecord)
 		}
 	}
 	if err != nil {
 		return out, postgres.DeviceError(ctx, err)
 	}
-	return d.core.Recover(ctx, c, r, e.CommandID, e.OperationID, observed)
+	return d.core.Recover(ctx, c, r.DeviceRecord, e.CommandID, e.OperationID, observed)
 }

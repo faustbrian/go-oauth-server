@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/binary"
-	"encoding/json"
 	"math"
 	"slices"
 	"strconv"
@@ -21,8 +20,8 @@ import (
 // Storage borrows the admitted Work and never opens another transaction.
 type storage struct{ schema string }
 
-func scanDevice(row pgx.Row) (postgres.DeviceRecord, error) {
-	var r postgres.DeviceRecord
+func scanDevice(row pgx.Row) (postgres.DeviceIssuanceEnvelope, error) {
+	var r postgres.DeviceIssuanceEnvelope
 	var version, tenant, lastCommand string
 	var device, user, details []byte
 	var seconds int64
@@ -38,17 +37,17 @@ func scanDevice(row pgx.Row) (postgres.DeviceRecord, error) {
 	r.CreatedAt, r.ExpiresAt, r.NextPollAt = r.CreatedAt.UTC(), r.ExpiresAt.UTC(), r.NextPollAt.UTC()
 	r.Version, err = strconv.ParseUint(version, 10, 64)
 	if err != nil || r.Version == 0 || r.Version == math.MaxUint64 || len(device) != 32 || len(user) != 32 || len(details) == 0 || len(details) > 65536 || seconds < 5 || seconds > 60 {
-		return postgres.DeviceRecord{}, oauth.ErrUnavailable
+		return postgres.DeviceIssuanceEnvelope{}, oauth.ErrUnavailable
 	}
-	r.Details, err = postgres.DecodeDeviceDetails(details)
+	r.Details, r.Subject, err = postgres.DecodeDeviceIssuanceDetails(details)
 	if err != nil {
-		return postgres.DeviceRecord{}, oauth.ErrUnavailable
+		return postgres.DeviceIssuanceEnvelope{}, oauth.ErrUnavailable
 	}
 	copy(r.DeviceDigest[:], device)
 	copy(r.UserDigest[:], user)
 	r.Interval = time.Duration(seconds) * time.Second
 	if _, err := identity.ParseCommandID(r.ID); err != nil || r.Tenant == "" || r.ClientID == "" || r.LookupVersion == 0 || r.CreatedAt.IsZero() || !r.ExpiresAt.After(r.CreatedAt) {
-		return postgres.DeviceRecord{}, oauth.ErrUnavailable
+		return postgres.DeviceIssuanceEnvelope{}, oauth.ErrUnavailable
 	}
 	return r, nil
 }
@@ -59,7 +58,7 @@ type rowQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func (s storage) lookup(ctx context.Context, query rowQuerier, tenant identity.TenantID, digest oauth.TokenDigest, user bool) (postgres.DeviceRecord, error) {
+func (s storage) lookup(ctx context.Context, query rowQuerier, tenant identity.TenantID, digest oauth.TokenDigest, user bool) (postgres.DeviceIssuanceEnvelope, error) {
 	column := "device_digest"
 	if user {
 		column = "user_digest"
@@ -109,6 +108,10 @@ func (s storage) LockUnique(ctx context.Context, w postgres.DeviceReadWork, scop
 }
 
 func (s storage) RequireRecord(ctx context.Context, w postgres.DeviceReadWork, lookup, expected postgres.DeviceRecord) error {
+	return s.RequireIssuanceRecord(ctx, w, lookup, expected, nil)
+}
+
+func (s storage) RequireIssuanceRecord(ctx context.Context, w postgres.DeviceReadWork, lookup, expected postgres.DeviceRecord, subject *postgres.DeviceIssuanceSubject) error {
 	rows, err := w.Query(ctx, `SELECT `+deviceColumns+` FROM `+s.schema+`.devices WHERE device_id=$1 AND tenant_id=$2 AND client_id=$3 FOR UPDATE`, lookup.ID, string(lookup.Tenant), lookup.ClientID)
 	if err != nil {
 		return err
@@ -124,15 +127,19 @@ func (s storage) RequireRecord(ctx context.Context, w postgres.DeviceReadWork, l
 	if err != nil || extra || rowErr != nil {
 		return identity.UnavailableError{}
 	}
-	if !postgres.SameDeviceRecord(actual, expected) {
+	if !postgres.SameDeviceRecord(actual.DeviceRecord, expected) || !postgres.SameDeviceIssuanceSubject(actual.Subject, subject) {
 		return identity.ConflictError{}
 	}
 	return nil
 }
 
 func (s storage) Apply(ctx context.Context, w postgres.DeviceWriteWork, m postgres.DeviceMutation, effect postgres.DeviceEffect) error {
+	return s.ApplyIssuance(ctx, w, m, effect, nil)
+}
+
+func (s storage) ApplyIssuance(ctx context.Context, w postgres.DeviceWriteWork, m postgres.DeviceMutation, effect postgres.DeviceEffect, subject *postgres.DeviceIssuanceSubject) error {
 	r := m.After
-	details, err := json.Marshal(r.Details)
+	details, err := postgres.EncodeDeviceIssuanceDetails(r.Details, subject)
 	if err != nil {
 		return err
 	}

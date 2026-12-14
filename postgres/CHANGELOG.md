@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep opt-in pending device authorization bound to the original human
+  subject. Recheck that authority before disclosure and require independent
+  same-subject approval; ordinary public and Basic flows remain unchanged.
+
 - Bind opt-in session access to the actual original organization membership
   through grant, issuance and resource verification. Keep every live decision
   inside its original bounded window, including warm-cache use.

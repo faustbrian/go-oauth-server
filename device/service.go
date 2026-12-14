@@ -27,6 +27,14 @@ type Config = oauth.DevicePolicy
 // it. Applications compose the owned native factory, not private domain stores.
 type Store = oauth.DeviceStore
 
+// SessionIssuanceStore is an optional native extension for subject-bound pending
+// issuance. The original password session is borrowed only for this bounded
+// call; it does not approve the request or create consent. Ordinary device
+// stores need not implement it.
+type SessionIssuanceStore interface {
+	ExecuteDeviceForSession(context.Context, oauth.DeviceExecution, oauth.DeviceSessionProjection) (oauth.DeviceResult, error)
+}
+
 // PollPolicy describes server-owned polling policy. SlowDown is fixed by
 // RFC8628 section3.5, not configuration; every early poll adds exactly5seconds.
 type PollPolicy struct{ Initial, SlowDown, Maximum time.Duration }
@@ -133,8 +141,9 @@ func (*Service) Format(f fmt.State, v rune) { redacted(f, v) }
 
 // NewService freezes exact optional composition without IO or generation.
 // Disabled construction exposes no capability or metadata and needs no owners.
-// The selected profile supports unbound issuance and recent verified password
-// humans only; pre-binding, OIDC claims, workload/device UI are not approximated.
+// The selected profile supports unbound issuance and optional subject-bound
+// pending issuance using recent verified password humans. OIDC claims and
+// workload/device UI are not approximated.
 func NewService(core *oauth.Service, c Config, store Store) (*Service, error) {
 	if !c.Enabled {
 		return &Service{config: c}, nil
@@ -233,6 +242,10 @@ func completionOnly(r oauth.DeviceResult) oauth.DeviceResult {
 	return oauth.DeviceResult{Completion: r.Completion, Condition: r.Condition, Interval: r.Interval}
 }
 func (s *Service) execute(ctx context.Context, e oauth.DeviceExecution) (out oauth.DeviceResult, err error) {
+	return s.executeWith(ctx, e, s.store.ExecuteDevice)
+}
+
+func (s *Service) executeWith(ctx context.Context, e oauth.DeviceExecution, execute func(context.Context, oauth.DeviceExecution) (oauth.DeviceResult, error)) (out oauth.DeviceResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out = completionOnly(out)
@@ -240,7 +253,7 @@ func (s *Service) execute(ctx context.Context, e oauth.DeviceExecution) (out oau
 			err = ErrUnavailable
 		}
 	}()
-	out, err = s.store.ExecuteDevice(ctx, e)
+	out, err = execute(ctx, e)
 	if err != nil || ctx.Err() != nil {
 		return completionOnly(out), safeError(ctx, err)
 	}
@@ -260,6 +273,18 @@ func (s *Service) execute(ctx context.Context, e oauth.DeviceExecution) (out oau
 // native issuance. Core/native retain current policy/transaction authority; the
 // device cannot select a subject. Codes are delivered only on known commitment.
 func (s *Service) Authorize(ctx context.Context, r DeviceRequest) (out Authorization, err error) {
+	return s.authorize(ctx, r, nil)
+}
+
+// AuthorizeForSession binds a pending request to the genuine current password
+// session's subject without approval or consent. The client must authenticate
+// unchanged, and later explicit approval must use that same subject. A store
+// without the optional native extension denies rather than issuing unbound.
+func (s *Service) AuthorizeForSession(ctx context.Context, r DeviceRequest, browser auth.BearerCredential) (Authorization, error) {
+	return s.authorize(ctx, r, &browser)
+}
+
+func (s *Service) authorize(ctx context.Context, r DeviceRequest, browser *auth.BearerCredential) (out Authorization, err error) {
 	defer func() {
 		if recover() != nil {
 			out = Authorization{Completion: out.Completion}
@@ -272,6 +297,20 @@ func (s *Service) Authorize(ctx context.Context, r DeviceRequest) (out Authoriza
 		return out, err
 	}
 	defer stop()
+	execute := s.store.ExecuteDevice
+	if browser != nil {
+		selected, ok := s.store.(SessionIssuanceStore)
+		if !ok || nilValue(selected) {
+			return out, ErrAccessDenied
+		}
+		source, err := s.core.DeviceSessionSource(ctx, oauth.DeviceSessionSourceRequest{TenantID: s.config.TenantID, Session: *browser})
+		if err != nil {
+			return out, safeError(ctx, err)
+		}
+		execute = func(ctx context.Context, e oauth.DeviceExecution) (oauth.DeviceResult, error) {
+			return selected.ExecuteDeviceForSession(ctx, e, source)
+		}
+	}
 	if !boundedText(r.Network, 128) {
 		return out, ErrInvalidRequest
 	}
@@ -291,7 +330,7 @@ func (s *Service) Authorize(ctx context.Context, r DeviceRequest) (out Authoriza
 	if len(complete) > int(s.config.VerificationURICompleteBytes) {
 		return out, ErrInvalidRequest
 	}
-	result, err := s.execute(ctx, oauth.DeviceExecution{Action: oauth.DeviceIssue, Policy: s.config, Client: c, ClientAuthentication: r.ClientAuthentication, Network: r.Network, GeneratedDeviceCode: code, GeneratedUserCode: user})
+	result, err := s.executeWith(ctx, oauth.DeviceExecution{Action: oauth.DeviceIssue, Policy: s.config, Client: c, ClientAuthentication: r.ClientAuthentication, Network: r.Network, GeneratedDeviceCode: code, GeneratedUserCode: user}, execute)
 	out.Completion = result.Completion
 	if err != nil {
 		return out, err

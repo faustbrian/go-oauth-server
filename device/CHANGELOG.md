@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in subject-bound pending device authorization using the original
+  password session. The current client must still authenticate, and only
+  later explicit approval by the same subject can create a grant.
+
 - Adopt matching Identity and OAuth root dependencies while preserving the
   existing device authorization and v2 credential behavior.
 

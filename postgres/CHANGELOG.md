@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Opt into bearer-only UserInfo for default-subject managed public,
+  secretless clients with explicitly selected email. Reuse the existing
+  locator and verified identifier authority; narrower openid grants disclose
+  only the subject, and existing selectors stay unchanged.
+
 - Keep opt-in pending device authorization bound to the original human
   subject. Recheck that authority before disclosure and require independent
   same-subject approval; ordinary public and Basic flows remain unchanged.

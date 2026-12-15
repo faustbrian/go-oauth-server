@@ -582,6 +582,19 @@ Client-bound UserInfo and confidential constructors keep their existing
 behavior. Static clients, pairwise subjects and additional claims are not
 selected by this constructor.
 
+For default-subject managed secretless clients with `openid email`, select
+`NewPublicEmailBearerUserInfoStore(pool, config, keys)` and compose the
+email-enabled OIDC child. Keep native and managed public clients and
+`ManagedClientPolicy.PublicOIDC` enabled; set both the OIDC catalog and
+`PublicOIDCScopes` to exactly `openid email`. Install the same bearer locator
+history after the public-client and signing history before enabling. Fresh
+code exchanges and refreshes record locators without a client secret. UserInfo
+returns the current verified native email only with explicit email consent;
+narrower `openid` grants return only the unchanged subject. ID tokens remain
+claim-minimal. Confidential, static, pairwise, device, workload and other
+claim profiles remain unselected; existing constructors do not acquire email
+behavior and old tokens are not backfilled.
+
 To also accept managed confidential pairwise clients, explicitly select
 `NewPairwiseBearerUserInfoStore(pool, config, keys)` and compose the OIDC
 child with the matching subject policy. Install the pairwise subject history

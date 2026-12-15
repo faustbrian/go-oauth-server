@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Select managed public `openid profile` on native bearer UserInfo. A current
+  consented display name is optional; narrower `openid` remains subject-only.
+
 - Opt into bearer-only UserInfo for default-subject managed public,
   secretless clients with explicitly selected email. Reuse the existing
   locator and verified identifier authority; narrower openid grants disclose

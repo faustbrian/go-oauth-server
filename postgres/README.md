@@ -595,6 +595,13 @@ claim-minimal. Confidential, static, pairwise, device, workload and other
 claim profiles remain unselected; existing constructors do not acquire email
 behavior and old tokens are not backfilled.
 
+For `openid profile`, select `NewPublicProfileBearerUserInfoStore` with a
+native profile owner and both the catalog and public scope ceiling set exactly
+to `openid profile`. This managed secretless, default-subject profile returns
+the current consented display name when present. Narrower `openid` grants stay
+subject-only; no email is returned and no old token is backfilled. Use the same
+bearer locator history as the managed public-email profile.
+
 To also accept managed confidential pairwise clients, explicitly select
 `NewPairwiseBearerUserInfoStore(pool, config, keys)` and compose the OIDC
 child with the matching subject policy. Install the pairwise subject history

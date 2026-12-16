@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a human-only opaque-access exchange entrypoint and nil-safe startup
+  selection query for opt-in transports. Reuse existing human-code policy and
+  native effects; leave workload, API-key and ordinary grants unselected.
+
 - Read a managed client's identifier and public/confidential class from a
   current tenant session without requiring client-management permission.
   This does not enable discovery before login or expose private registration data.

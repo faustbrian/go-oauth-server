@@ -703,6 +703,22 @@ func (s *Service) ExchangeWorkloadAccess(ctx context.Context, request TokenReque
 	return s.token(ctx, request, workloadExchangeOnly)
 }
 
+// HumanCodeExchangeEnabled reports explicit human code-access exchange
+// configuration without authentication or authority IO. This is a transport
+// selection query, not issuance or readiness proof.
+func (s *Service) HumanCodeExchangeEnabled() bool {
+	return s != nil && s.config.HumanCodeExchange != nil
+}
+
+// ExchangeHumanAccess accepts only the selected human opaque-access exchange
+// from configured HumanCodeExchange Basic clients. It reuses Token's current
+// authentication, native lineage, storage and recovery; workload, API-key and
+// ordinary code/refresh grants remain unselected. The existing policy controls
+// whether refresh-issued access is eligible; refresh bearers are never sources.
+func (s *Service) ExchangeHumanAccess(ctx context.Context, request TokenRequest) (TokenResult, error) {
+	return s.token(ctx, request, humanCodeExchangeOnly)
+}
+
 // ModernUserAPIKeyExchangeEnabled reports explicit modern USER-key exchange
 // configuration and the owning store's explicit USER-source selection, without
 // authentication or authority IO. Legacy and organization sources are excluded.
@@ -761,6 +777,7 @@ const (
 	modernUserAPIKeyExchangeOnly
 	modernOrganizationAPIKeyExchangeOnly
 	legacyUserAPIKeyExchangeOnly
+	humanCodeExchangeOnly
 )
 
 func (s *Service) token(ctx context.Context, request TokenRequest, selection tokenGrantSelection) (TokenResult, error) {
@@ -781,6 +798,9 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 	if selection == workloadExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.WorkloadExchangeEnabled()) {
 		return out, ErrUnsupportedGrant
 	}
+	if selection == humanCodeExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.HumanCodeExchangeEnabled()) {
+		return out, ErrUnsupportedGrant
+	}
 	if selection == modernUserAPIKeyExchangeOnly && (request.GrantType != TokenExchangeGrant || !s.ModernUserAPIKeyExchangeEnabled()) {
 		return out, ErrUnsupportedGrant
 	}
@@ -798,6 +818,9 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 		return out, ErrInvalidRequest
 	}
 	if selection == workloadExchangeOnly && client.Workload == nil {
+		return out, ErrUnsupportedGrant
+	}
+	if selection == humanCodeExchangeOnly && !client.HumanCodeExchange {
 		return out, ErrUnsupportedGrant
 	}
 	if (selection == modernUserAPIKeyExchangeOnly || selection == modernOrganizationAPIKeyExchangeOnly || selection == legacyUserAPIKeyExchangeOnly) && !client.APIKeyExchange {

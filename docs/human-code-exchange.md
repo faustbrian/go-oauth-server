@@ -18,6 +18,18 @@ commitments: enabling it does not invalidate previously issued code access or
 rewrite its original source. Actual registration version, secret, status and
 owner checks remain mandatory.
 
+### Human-only transport selection
+
+`Service.HumanCodeExchangeEnabled()` is a nil-safe, configuration-only query
+for opt-in transports, not authentication or native readiness proof.
+`Service.ExchangeHumanAccess(ctx, request)` accepts only RFC 8693 requests from
+configured `HumanCodeExchange` Basic clients, even when the issuer also selects
+workload or API-key exchange. Other grants and client profiles are rejected
+before token persistence. It uses the same bounded admission, source policy,
+native lineage and original-command recovery as `Service.Token`; no additional
+issuance path, key or storage is introduced. Generic `Token` retains all its
+existing configured grant choices. This API does not mount an HTTP route.
+
 ### Optional refresh-issued access sources
 
 `HumanCodeExchangePolicy.AllowRefreshIssuedAccess=true` additionally admits

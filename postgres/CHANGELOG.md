@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep missing, inactive, wrong-version and registration-class denials distinct
+  from unavailable or cancelled primary reads during managed-client update and
+  deletion preparation. Retain original request-key replay ordering and existing
+  read redaction without changing creation or secret rotation.
+
 - Resolve authenticated public metadata through the primary managed-client
   registry without reading credential columns. Absent, deleted and currently
   policy-disabled registrations share the not-found outcome.

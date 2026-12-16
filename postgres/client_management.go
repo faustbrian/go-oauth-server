@@ -343,13 +343,10 @@ func (p *phase) prepareClientKey(ctx context.Context, k kernel.RequestKeyPrepara
 		i.Binding.RecordID = string(k.Admission.CommandID)
 	} else {
 		r, err := p.store.readManagedClient(ctx, client.ID)
-		if err != nil || r.State != "active" || r.Version != c.Request.Version || !p.store.config.ClientSecretRotation && r.Version != 1 {
-			return nil, identity.ForbiddenError{}
+		if err := p.validateClientPreparationRead(ctx, r, err); err != nil {
+			return nil, err
 		}
 		client = r.Client
-		if i.Transition == updateManagedClient && client.Public != c.Request.Public {
-			return nil, identity.ForbiddenError{}
-		}
 		if p.store.config.ClientMetadataUpdates {
 			i.ClientChange.SecretVersion = r.SecretVersion
 		}
@@ -371,6 +368,36 @@ func (p *phase) prepareClientKey(ctx context.Context, k kernel.RequestKeyPrepara
 	}
 	return sealed.MarshalBinary()
 }
+
+func (p *phase) validateClientPreparationRead(ctx context.Context, r managedClientRecord, readErr error) error {
+	mutation := p.input.Transition == updateManagedClient || p.input.Transition == deleteManagedClient
+	if mutation && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if readErr != nil {
+		// readManagedClient intentionally exposes ErrInvalidClient for absence,
+		// but redacts decode and primary-read failures as ErrUnavailable. Only
+		// the former is a denial; preserve the existing rotation classification.
+		if !mutation || errors.Is(readErr, oauth.ErrInvalidClient) {
+			return identity.ForbiddenError{}
+		}
+		if errors.Is(readErr, context.Canceled) {
+			return context.Canceled
+		}
+		if errors.Is(readErr, context.DeadlineExceeded) {
+			return context.DeadlineExceeded
+		}
+		return oauth.ErrUnavailable
+	}
+	if r.State != "active" || r.Version != p.clientManagement.Request.Version || !p.store.config.ClientSecretRotation && r.Version != 1 {
+		return identity.ForbiddenError{}
+	}
+	if p.input.Transition == updateManagedClient && r.Client.Public != p.clientManagement.Request.Public {
+		return identity.ForbiddenError{}
+	}
+	return nil
+}
+
 func (p *phase) restoreClientKey(ctx context.Context, k kernel.RequestKeyPreparationBinding, wire []byte) error {
 	aad, err := p.clientAAD(k)
 	if err != nil {

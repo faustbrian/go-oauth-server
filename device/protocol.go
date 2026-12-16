@@ -121,7 +121,7 @@ func boundedText(wire string, max int) bool {
 	return true
 }
 func parseFields(raw string) (url.Values, error) {
-	if len(raw) == 0 || len(raw) > 16384 {
+	if len(raw) > 16384 {
 		return nil, ErrInvalidRequest
 	}
 	q, err := url.ParseQuery(raw)

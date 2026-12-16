@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Accept empty device authorization forms with confidential Basic credentials
+  when scope and resource are omitted. The OAuth authority still authenticates
+  the client and selects its configured policy defaults; polling is unchanged.
+
 - Add opt-in subject-bound pending device authorization using the original
   password session. The current client must still authenticate, and only
   later explicit approval by the same subject can create a grant.

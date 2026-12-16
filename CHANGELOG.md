@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Read a managed client's identifier and public/confidential class from a
+  current tenant session without requiring client-management permission.
+  This does not enable discovery before login or expose private registration data.
+
 - Add opt-in human membership resource verification using exact organization,
   user and live evidence without renewing the original cache deadline.
   The explicit session-access selector accepts the existing compact JWT limit;

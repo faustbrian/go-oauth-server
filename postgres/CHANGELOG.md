@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Resolve authenticated public metadata through the primary managed-client
+  registry without reading credential columns. Absent, deleted and currently
+  policy-disabled registrations share the not-found outcome.
+
 - Select managed public `openid profile` on native bearer UserInfo. A current
   consented display name is optional; narrower `openid` remains subject-only.
 

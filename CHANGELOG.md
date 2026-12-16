@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admit pure OAuth authorization for configured confidential human code
+  sources through an explicit selector. Retain native session and consent
+  handling and leave ordinary and managed OIDC authorization unchanged.
+
 - Add a human-only opaque-access exchange entrypoint and nil-safe startup
   selection query for opt-in transports. Reuse existing human-code policy and
   native effects; leave workload, API-key and ordinary grants unselected.

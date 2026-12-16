@@ -21,5 +21,5 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@09b43f49385650c44dd4151a12b0877ca6b48a88 # v2.5.1
+      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@2a13bb7ec37513fa95a68448a2be6eca2c6811cc # v2.9.0
       - run: golib docs check --module .

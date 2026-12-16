@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Check RFC 7591 initial-token startup readiness through the existing exact
+  owner, audience, version and expiry reader without provisioning or consuming
+  custody. An already-consumed, unexpired configured token remains provisioned
+  without becoming eligible for another registration.
+
 - Keep missing, inactive, wrong-version and registration-class denials distinct
   from unavailable or cancelled primary reads during managed-client update and
   deletion preparation. Retain original request-key replay ordering and existing

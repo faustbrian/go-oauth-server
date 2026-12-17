@@ -1,7 +1,7 @@
 # Restricted workload access exchange
 
 This finite opt-in profile selects RFC 8693 sections 2.1, 2.2 and 3 over the
-existing Golib-owned opaque workload grant. It does not complete M33 or the
+existing package-owned opaque workload grant. It does not complete M33 or the
 shared-issuer JWT/customer/API-key/organization profiles.
 
 Configure `Config.WorkloadExchange = &WorkloadExchangePolicy{MaximumDepth: 4,

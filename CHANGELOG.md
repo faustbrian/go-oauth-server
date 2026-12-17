@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Run CI with this repository's own `scripts/check.sh` and standard tools
+  pinned in `tools/go.mod`: `go vet`, tests for every module, glippy,
+  govulncheck and gitleaks. The repository no longer depends on
+  go-library-tools; `.golib.yaml`, `modules.json`, `packages.json`, the golib
+  Makefile, the documentation-health workflow and the cspell setup are
+  removed.
 - Admit pure OAuth authorization for configured confidential human code
   sources through an explicit selector. Retain native session and consent
   handling and leave ordinary and managed OIDC authorization unchanged.

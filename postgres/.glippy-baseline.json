@@ -2,6 +2,13 @@
   "schema_version": 2,
   "entries": [
     {
+      "rule_id": "context/no-background",
+      "path": "apikey_exchange.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "1066d38d08835742dcc023f6ad419da3566966b447a2b84f47823cca6bcd2c07",
+      "count": 1
+    },
+    {
       "rule_id": "nil-context",
       "path": "apikey_exchange_migrations_test.go",
       "message_key": "nil-context",
@@ -20,6 +27,13 @@
       "path": "apikey_exchange_organization_migrations_test.go",
       "message_key": "nil-context",
       "source_fingerprint": "0d90cd843313af8d74eacb9bce367cf103db43af29bb5366f0d83f852dd56505",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "device/composition_migrations.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "3e54a94f3b0159fcb0a09c45b67c4af308c866a9da31afd4a685790b066664c2",
       "count": 1
     },
     {
@@ -48,6 +62,13 @@
       "path": "device_phase.go",
       "message_key": "missing-cases",
       "source_fingerprint": "f47f21c418a83fb294901b2aa9283c7113a189d3863a09f214a9bac6536b1ac2",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "human_exchange.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "f9f8c34a60806b9913a51adb9200c20b92235f3e689ba2d5aaa7c5cf92fb72e4",
       "count": 1
     },
     {
@@ -118,6 +139,13 @@
       "path": "session_access_exchange.go",
       "message_key": "callee-drops-context",
       "source_fingerprint": "aec54732cd313fbeb82a00b53e8e46629cf9062ec0d62a5984c7d79189fffb6d",
+      "count": 1
+    },
+    {
+      "rule_id": "context/no-background",
+      "path": "session_access_exchange.go",
+      "message_key": "nobackground",
+      "source_fingerprint": "74f624bdcd25c8553807a57dd8c0f08d3516a40602f819ea494769a2e2f0ff21",
       "count": 1
     },
     {

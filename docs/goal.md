@@ -17,7 +17,7 @@ authorization and consent, grants, token issuance, refresh rotation,
 revocation, introspection, metadata, and signing-key lifecycle.
 
 The source planning record is
-`.ai/identity-platform/goals/oauth-server.md` in the Golib coordination tree,
+`.ai/identity-platform/goals/oauth-server.md` in the coordination tree,
 with SHA-256
 `fd9b2cb2cb832799f89ef727c9118be512a71eb156b819292109316accd69b50`.
 That record contains proposed contracts; it is not implementation evidence.
@@ -28,10 +28,9 @@ That record contains proposed contracts; it is not implementation evidence.
   catalogs.
 - Record the frozen Service Edge family, OAuth capability, ownership, and
   delivery lifecycle in schema-v2 engineering metadata.
-- Validate the metadata locally and in hosted CI with immutable,
-  checksum-verified public `go-library-tools` v2.1.2 tooling. Ordinary checks
-  retain offline structure/links and every-change secrets; scheduled/manual
-  checks retain online authority refresh. No runtime or release proof follows.
+- Validate the repository locally and in hosted CI with `scripts/check.sh` and
+  the tools pinned in `tools/go.mod`, plus secret scanning on every change. No
+  runtime or release proof follows.
 - Do not claim a public package identifier, installation path, runtime API,
   compatibility promise, or released behavior.
 - Keep the module non-releasable until its security model is implemented with

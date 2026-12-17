@@ -65,6 +65,13 @@
       "count": 1
     },
     {
+      "rule_id": "http/client-timeout",
+      "path": "sector.go",
+      "message_key": "httpclienttimeout",
+      "source_fingerprint": "786942904090b2e3eb8a4d412d6830b878fc101a2020a8e05dddec4c326fe3a5",
+      "count": 1
+    },
+    {
       "rule_id": "missing-enum-switch-case",
       "path": "service.go",
       "message_key": "missing-cases",

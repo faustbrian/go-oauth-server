@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Permit the selected native pairwise account-choice profile while retaining
+  original protocol custody, explicit browser choice and unsupported-age denial.
+
 - Add explicit standalone OIDC account selection from the original pending
   authorization. Require genuine native browser selection; unsupported prompt
   combinations, maximum age and pairwise selection remain closed.

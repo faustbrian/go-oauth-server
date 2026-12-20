@@ -540,7 +540,7 @@ func (s *Service) Authorize(ctx context.Context, request AuthorizeRequest) (out 
 	if err != nil || !visible(request.Network, 128) {
 		return out, ErrInvalidRequest
 	}
-	if (input.Prompt == "select_account") != (request.AccountSelection != nil) || input.Prompt == "select_account" && input.MaxAge != nil && *input.MaxAge != 0 {
+	if (input.Prompt == "select_account") != (request.AccountSelection != nil) {
 		return out, ErrAccessDenied
 	}
 	if s.config.ManagedClients != nil && strings.HasPrefix(client.ID, ManagedClientPrefix) && request.TenantID != s.config.ManagedClients.TenantID {

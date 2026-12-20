@@ -58,7 +58,11 @@ func TestOIDCAccountSelectionCoreRequiresExplicitBoundedProfile(t *testing.T) {
 				return out, err
 			}}
 			extension := subjectExtension{validate: func(oauth.OIDCAuthorizationInput) (oauth.OIDCAuthorizationProjection, error) {
-				return oauth.OIDCAuthorizationProjection{Accepted: true, Authentication: oauth.OIDCAuthenticationCurrent}, nil
+				mode := oauth.OIDCAuthenticationCurrent
+				if request.MaxAge != nil {
+					mode = oauth.OIDCAuthenticationFresh
+				}
+				return oauth.OIDCAuthorizationProjection{Accepted: true, Authentication: mode}, nil
 			}}
 			service, err := oauth.NewService(config, oauth.Dependencies{Sessions: sessions, Store: store, OIDC: extension})
 			if err != nil {
@@ -66,7 +70,7 @@ func TestOIDCAccountSelectionCoreRequiresExplicitBoundedProfile(t *testing.T) {
 			}
 			out, err := service.Authorize(t.Context(), oauth.AuthorizeRequest{TenantID: "tenant", Session: bearer, Request: request, Network: "192.0.2.1", AccountSelection: browser})
 			switch variant {
-			case "selected", "max age zero":
+			case "selected", "max age zero", "max age positive":
 				if err != nil || out.Outcome != oauth.AccountSelectionRequired || calls != 1 {
 					t.Fatal("explicit bounded core selection denied", err)
 				}

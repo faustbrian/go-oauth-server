@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit selected default-subject positive-age account choice with the original
+  freshness deadline and retained protocol custody.
+
 - Preserve the selected default-subject `select_account` with `max_age=0`
   continuation and independently borrowed genuine selected-account reauthentication.
 

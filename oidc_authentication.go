@@ -72,7 +72,7 @@ func (call *oidcAuthorizationCall) check(out AuthorizeResult, request Authorizat
 		return ErrUnavailable
 	}
 	if call.mode == OIDCAuthenticationFresh {
-		if initial && request.Prompt == "select_account" && request.MaxAge != nil && *request.MaxAge == 0 && out.Outcome == AccountSelectionRequired {
+		if initial && request.Prompt == "select_account" && request.MaxAge != nil && out.Outcome == AccountSelectionRequired {
 			return nil // No selected account has been authenticated or issued a code.
 		}
 		if initial && out.Outcome == FreshAuthenticationRequired {

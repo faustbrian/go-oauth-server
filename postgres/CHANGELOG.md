@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the combined OIDC login/consent prompt set through the existing fresh
+  authentication and explicit consent continuation without renewing custody.
+
 - Report actual device-code duplicates only with native rollback/primary-absence
   proof, allowing one pre-reveal regeneration with a restrictive original-binding
   expectation. Changed prebound consent cannot silently select a new revision.

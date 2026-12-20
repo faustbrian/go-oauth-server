@@ -424,7 +424,7 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 				return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 			}
 			authentication, err = s.authenticationPolicy(ctx, c.OIDC, client, target.Payload.Request, c.SelectedSession, nil)
-			if err != nil || authentication.Requirement != oauth.OIDCAuthenticationCurrent {
+			if err != nil || authentication == nil || authentication.Requirement != oauth.OIDCAuthenticationCurrent {
 				return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 			}
 		}
@@ -436,6 +436,9 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 		authentication, err = s.authenticationPolicy(ctx, c.OIDC, client, target.Payload.Request, c.Session, &oauth.OIDCReauthenticationInput{OriginalSession: original, RequestedAt: target.Grant.CreatedAt})
 		if err != nil {
 			return oauth.AuthorizeResult{}, err
+		}
+		if authentication == nil {
+			return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 		}
 		if authentication.Requirement == oauth.OIDCAuthenticationFresh {
 			return oauth.AuthorizeResult{}, oauth.ErrLoginRequired

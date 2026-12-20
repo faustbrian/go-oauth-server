@@ -105,7 +105,7 @@ func (p *phase) captureAccountSelection(ctx context.Context, browser *oauth.Acco
 		}
 		return nil
 	}
-	if browser == nil || p.store.accountSelection == nil || p.input.Request.MaxAge != nil || p.client.SubjectRegistration != nil || p.input.SubjectCandidate != nil {
+	if browser == nil || p.store.accountSelection == nil || p.input.Request.MaxAge != nil || !p.store.accountSelectionSubjectAllowed(p.client) || p.input.SubjectCandidate != nil && !p.pairwiseSelection() {
 		return oauth.ErrAccessDenied
 	}
 	network, err := netip.ParseAddr(p.input.Network)
@@ -150,7 +150,7 @@ func (p *phase) captureAccountSelection(ctx context.Context, browser *oauth.Acco
 }
 
 func (s *Store) openAccountSelection(ctx context.Context, target artifactRecord) (sessionpg.OAuthAccountSelectionContext, error) {
-	if s.accountSelection == nil || target.Payload.Request.Prompt != "select_account" || target.Payload.Request.MaxAge != nil || target.Payload.AccountSelection == "" || target.Grant.Subject != nil {
+	if s.accountSelection == nil || target.Payload.Request.Prompt != "select_account" || target.Payload.Request.MaxAge != nil || target.Payload.AccountSelection == "" || target.Grant.Subject != nil && (!s.pairwiseAccountSelection || target.Grant.Version <= 1) {
 		return sessionpg.OAuthAccountSelectionContext{}, oauth.ErrAccessDenied
 	}
 	aad, err := s.accountSelectionAAD(target.Grant, target.Payload.Request)
@@ -192,7 +192,7 @@ func (s *Store) openAccountSelection(ctx context.Context, target artifactRecord)
 
 func (s *Store) selectAccount(ctx context.Context, c oauth.ContinuationCommand, target artifactRecord) (*accountSelectionPhase, error) {
 	choice := c.Request.AccountSelection
-	if choice == nil || !c.Request.Approve || target.Payload.Request.Prompt != "select_account" || c.SelectedSession.ValidateAt(s.now()) != nil || s.accountSelection == nil || c.Client.SubjectRegistration != nil || target.Grant.Version != 1 || target.Grant.ConsentID != "" {
+	if choice == nil || !c.Request.Approve || target.Payload.Request.Prompt != "select_account" || c.SelectedSession.ValidateAt(s.now()) != nil || s.accountSelection == nil || !s.accountSelectionSubjectAllowed(c.Client) || target.Grant.Version != 1 || target.Grant.ConsentID != "" {
 		return nil, oauth.ErrAccessDenied
 	}
 	if target.Grant.ClientVersion != c.Client.Version || target.Grant.ClientFingerprint != clientFingerprint(c.Client) {

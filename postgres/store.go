@@ -416,7 +416,7 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 		return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 	}
 	if selectionRequested {
-		if !sameJSON(current, target.Grant.Source) || c.Client.SubjectRegistration != nil || target.Payload.Request.MaxAge != nil {
+		if !sameJSON(current, target.Grant.Source) || !s.accountSelectionSubjectAllowed(c.Client) || target.Payload.Request.MaxAge != nil {
 			return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 		}
 		if c.Request.Approve {
@@ -482,6 +482,12 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 	if selection != nil {
 		p.accountSelection = selection
 		p.input.SelectedOriginalUser, p.input.SelectedOriginalSource = originalUser, originalSource
+		if pairwiseClient(client) {
+			if !s.pairwiseAccountSelection || authentication == nil || !validSubjectProposal(client, authentication.SubjectCandidate) {
+				return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
+			}
+			p.input.SubjectCandidate = authentication.SubjectCandidate
+		}
 		scope := selection.selection.Scope()
 		p.input.SelectionSource = &accountSelectionSource{OriginalCommandID: scope.OriginalCommandID, Source: scope.Source, BeforeVersion: scope.BeforeVersion, AfterVersion: scope.AfterVersion, RequestFingerprint: scope.RequestFingerprint}
 		p.input.Binding.ActorID = identity.ActorID(originalUser)
@@ -917,7 +923,7 @@ func (s *Store) lookup(ctx context.Context, wire string, client oauth.Client, ki
 			if (artifact.Grant.APIKeySource != nil) != artifact.APIKeyOnly || (artifact.Payload.APIKeyExchange != nil) != artifact.APIKeyOnly || artifact.APIKeyRoot && !artifact.APIKeyOnly || artifact.APIKeyOnly && (!s.validAPIKeyLineage(artifact.Payload.APIKeyExchange, artifact.Grant, client) || artifact.Kind != oauth.TokenAccess || artifact.MetadataVersion != 1 || artifact.ExchangeOnly || artifact.HumanExchangeOnly || artifact.Payload.HumanRefresh != nil || artifact.APIKeyRoot != (artifact.Payload.APIKeyExchange.Depth == 1)) {
 				return artifactRecord{}, oauth.ErrInvalidGrant
 			}
-			if pairwiseClient(client) && slices.Contains(artifact.Payload.Request.Scopes, "openid") {
+			if pairwiseClient(client) && slices.Contains(artifact.Payload.Request.Scopes, "openid") && !s.unboundPairwiseSelectionArtifact(artifact) {
 				if err := s.loadSubjectBinding(ctx, &artifact.Grant); err != nil {
 					return artifactRecord{}, err
 				}

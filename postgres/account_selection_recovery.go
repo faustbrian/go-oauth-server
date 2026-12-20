@@ -9,12 +9,16 @@ import (
 	oauth "github.com/faustbrian/go-oauth-server"
 )
 
-// Metadata recovery authenticates both original ordinary cookies. It never
-// invokes SelectActive, reconstructs an opaque handoff or reveals credentials.
-// The original encrypted custody locates actor A; only the authenticated
-// coordinator preparation can establish the attempted selected B and source.
+// Approved metadata recovery authenticates both ordinary cookies; an unbound
+// decline instead authenticates only original A. Neither invokes SelectActive,
+// reconstructs a handoff or reveals credentials. Encrypted original custody
+// locates A; only authenticated preparation establishes selected B and source.
 func (s *Store) accountSelectionRecoveryPhase(ctx context.Context, request RecoveryRequest, client oauth.Client, target artifactRecord, original session.GetResult) (*phase, session.GetResult, error) {
-	if request.CommandID != target.Transition || request.AccountSelectionSession.Token() == "" || client.SubjectRegistration != nil || target.Grant.Tenant != request.TenantID {
+	declined := s.declinedPairwiseSelection(target)
+	if request.CommandID != target.Transition || !s.accountSelectionSubjectAllowed(client) || target.Grant.Tenant != request.TenantID {
+		return nil, session.GetResult{}, oauth.ErrAccessDenied
+	}
+	if !declined && request.AccountSelectionSession.Token() == "" {
 		return nil, session.GetResult{}, oauth.ErrAccessDenied
 	}
 	custody, err := s.openAccountSelection(ctx, target)
@@ -26,6 +30,18 @@ func (s *Store) accountSelectionRecoveryPhase(ctx context.Context, request Recov
 	stored, e := sessionpg.OriginalSessionFields(custody.Original)
 	if err != nil || e != nil || !sameJSON(current, stored) {
 		return nil, session.GetResult{}, oauth.ErrAccessDenied
+	}
+	originalBindings, err := custody.Original.Bindings()
+	if err != nil {
+		return nil, session.GetResult{}, oauth.ErrAccessDenied
+	}
+	if declined {
+		if request.AccountSelectionSession.Token() != "" || !sameJSON(target.Grant.Source, stored) || target.Grant.User != originalBindings.UserID {
+			return nil, session.GetResult{}, oauth.ErrAccessDenied
+		}
+		p := s.targetPhase(target, client, approveInteraction, request.OperationID, request.CommandID, s.intent("recover"), "")
+		p.metadataRecovery = true
+		return p, session.GetResult{}, nil
 	}
 	selectedRequest := request
 	selectedRequest.Session = request.AccountSelectionSession
@@ -46,10 +62,6 @@ func (s *Store) accountSelectionRecoveryPhase(ctx context.Context, request Recov
 			return nil, session.GetResult{}, oauth.ErrAccessDenied
 		}
 	} else if target.Grant.User != chosen.UserID || !sameJSON(target.Grant.Source, fields) {
-		return nil, session.GetResult{}, oauth.ErrAccessDenied
-	}
-	originalBindings, err := custody.Original.Bindings()
-	if err != nil {
 		return nil, session.GetResult{}, oauth.ErrAccessDenied
 	}
 	target.Grant.User, target.Grant.Source = chosen.UserID, fields

@@ -161,6 +161,11 @@ func (p *phase) mutateOAuth(ctx context.Context, w kernel.Work) error {
 		}
 	}
 	if i.Transition == approveInteraction {
+		if p.selectedPairwiseBinding() {
+			if err := p.bindSubject(ctx, w); err != nil {
+				return err
+			}
+		}
 		// An independent consent row is never inferred from the grant's version.
 		// The frozen absence/ID/version is fenced in this same Work before and
 		// after mutation; another grant cannot silently replace its identity.

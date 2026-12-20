@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into pairwise account selection without eager original-user mappings;
+  bind actual B once in original Work and recover approved or declined ambiguous
+  completion as metadata only through existing native custody.
+
 - Consume actual committed browser account selection within the original
   one-use OAuth continuation, preserving encrypted server-key custody, original
   protocol bindings and metadata-only uncertain-commit recovery.

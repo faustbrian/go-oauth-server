@@ -83,7 +83,12 @@ func (p *phase) checkSubjectBinding(ctx context.Context, w kernel.Work, final bo
 		return nil
 	}
 	candidate := i.SubjectCandidate
-	if i.Transition == createInteraction && candidate != nil {
+	if p.pairwiseSelection() && i.Transition == denyInteraction && i.Grant.Subject == nil {
+		// Declining the original pending choice must not create either human's
+		// mapping or depend on a derivation key that can no longer issue.
+		return nil
+	}
+	if (i.Transition == createInteraction || p.selectedPairwiseBinding()) && candidate != nil {
 		if !validSubjectProposal(p.client, candidate) || !slices.Contains(i.Request.Scopes, "openid") {
 			return identity.ForbiddenError{}
 		}
@@ -117,6 +122,9 @@ func (p *phase) checkSubjectBinding(ctx context.Context, w kernel.Work, final bo
 		if !final || !p.applied {
 			return nil
 		}
+		if p.deferredPairwiseBinding() {
+			return nil
+		}
 	} else if i.Grant.Subject == nil {
 		if pairwiseClient(p.client) && slices.Contains(i.Grant.Scopes, "openid") {
 			return identity.ForbiddenError{}
@@ -141,6 +149,11 @@ func (p *phase) checkSubjectBinding(ctx context.Context, w kernel.Work, final bo
 }
 
 func (p *phase) bindSubject(ctx context.Context, w kernel.Work) error {
+	if p.deferredPairwiseBinding() {
+		// Account choice is still pending. Mapping A now would create the
+		// wrong durable identity; only actual selected B may bind this grant.
+		return nil
+	}
 	candidate := p.input.SubjectCandidate
 	if candidate == nil {
 		return nil

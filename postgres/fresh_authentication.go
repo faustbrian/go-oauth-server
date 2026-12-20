@@ -12,8 +12,9 @@ import (
 )
 
 type authenticationSelection struct {
-	Requirement oauth.OIDCAuthenticationRequirement
-	Until       time.Time
+	Requirement      oauth.OIDCAuthenticationRequirement
+	Until            time.Time
+	SubjectCandidate *oauth.OIDCSubjectCandidate `json:",omitempty"`
 }
 
 var _ kernel.OAuthContinuationPreparationContributor = (*phase)(nil)
@@ -124,7 +125,15 @@ func (s *Store) authenticationPolicy(ctx context.Context, policy func(context.Co
 	if !projection.Accepted || projection.Authentication != oauth.OIDCAuthenticationCurrent && projection.Authentication != oauth.OIDCAuthenticationFresh && projection.Authentication != oauth.OIDCAuthenticationSilent || projection.Authentication == oauth.OIDCAuthenticationFresh && !projection.AuthenticationUntil.IsZero() || (request.Prompt == "none") != (projection.Authentication == oauth.OIDCAuthenticationSilent) {
 		return nil, oauth.ErrAccessDenied
 	}
-	return &authenticationSelection{Requirement: projection.Authentication, Until: projection.AuthenticationUntil}, nil
+	selected := &authenticationSelection{Requirement: projection.Authentication, Until: projection.AuthenticationUntil}
+	if request.Prompt == "select_account" && pairwiseClient(client) {
+		if !s.pairwiseAccountSelection || !validSubjectProposal(client, projection.SubjectCandidate) {
+			return nil, oauth.ErrAccessDenied
+		}
+		owned := *projection.SubjectCandidate
+		selected.SubjectCandidate = &owned
+	}
+	return selected, nil
 }
 
 // The new authentication is trusted only through its actual Get custody,

@@ -64,6 +64,7 @@ type selectAccountFixture struct {
 	selected   auth.BearerCredential
 	selectedID string
 	store      *oauthpg.Store
+	signing    *oauth.SigningService
 	onContinue *func()
 }
 
@@ -163,7 +164,7 @@ func nativeSelectAccountFixture(t *testing.T, faults ...*oauthCommitFault) selec
 	if err != nil {
 		t.Fatal(err)
 	}
-	return selectAccountFixture{f: f, service: service, child: child, accounts: accounts, browser: browser, a: a, b: b, selected: selected, selectedID: selectedSpec.SessionID, store: store, onContinue: onContinue}
+	return selectAccountFixture{f: f, service: service, child: child, accounts: accounts, browser: browser, a: a, b: b, selected: selected, selectedID: selectedSpec.SessionID, store: store, signing: signing, onContinue: onContinue}
 }
 
 func TestNativeOIDCSelectAccountBRequiresActualNativeSelection(t *testing.T) {

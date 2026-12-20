@@ -3,6 +3,7 @@ package oauthpostgres
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 
 	identity "github.com/faustbrian/go-identity"
 	oauth "github.com/faustbrian/go-oauth-server"
@@ -25,7 +26,9 @@ func (p *phase) deviceCollisionRetry(ctx context.Context, result identity.Comman
 }
 
 func (s *Store) deviceCollisionAbsent(ctx context.Context, p *phase, result identity.CommandResult, err error) bool {
-	_, exactConflict := err.(identity.ConflictError)
+	// Only the coordinator's direct conflict can support this absence proof;
+	// matching a wrapped error would widen the existing retry authority.
+	exactConflict := reflect.TypeOf(err) == reflect.TypeFor[identity.ConflictError]()
 	if ctx.Err() != nil || p.input.Device.Action != oauth.DeviceIssue || p.applied || p.observedHistory || p.output.Generation != 0 || result.Outcome != identity.CommitOutcomeInvalid || !exactConflict {
 		return false
 	}

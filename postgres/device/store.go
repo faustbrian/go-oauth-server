@@ -105,7 +105,7 @@ func (d *Store) ExecuteDevice(ctx context.Context, e oauth.DeviceExecution) (out
 		return out, oauth.ErrInvalidRequest
 	}
 	if e.Action == oauth.DeviceIssue {
-		return d.issue(ctx, e, nil, nil)
+		return d.issue(ctx, e, nil, d.core.ExecuteIssuance)
 	}
 	if e.Action == oauth.DeviceApprove || e.Action == oauth.DeviceDeny {
 		return d.decide(ctx, e)

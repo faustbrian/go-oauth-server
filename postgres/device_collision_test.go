@@ -1,11 +1,24 @@
 package oauthpostgres
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
 	oauth "github.com/faustbrian/go-oauth-server"
 )
+
+func TestDeviceCollisionRequiresDirectConflictBeforePrimaryAbsence(t *testing.T) {
+	// A missing coordinator must never be reached for these non-authoritative
+	// outer error types, even when their chain contains a conflict.
+	p := &phase{input: phaseInput{Device: &deviceMutation{Action: oauth.DeviceIssue}}}
+	for _, err := range []error{nil, errors.New("unavailable"), fmt.Errorf("wrapped: %w", identity.ConflictError{}), errors.Join(identity.ConflictError{}), &identity.ConflictError{}} {
+		if (&Store{}).deviceCollisionAbsent(t.Context(), p, identity.CommandResult{Outcome: identity.CommitOutcomeInvalid}, err) {
+			t.Fatal("non-direct conflict reached native absence authority")
+		}
+	}
+}
 
 func TestDevicePreparedCollisionNotCommittedDoesNotPermitRegeneration(t *testing.T) {
 	// Admission passed and preparation already committed. A later uniqueness

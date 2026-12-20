@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Honor explicit selected-account immediate reauthentication for registered
+  pairwise subjects while retaining exact subject-policy and original-flow custody.
+
 - Preserve positive freshness deadlines through selected default-subject
   authorization and selected-account reauthentication outcomes.
 

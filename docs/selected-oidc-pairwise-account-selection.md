@@ -5,6 +5,9 @@ with the existing registered-sector pairwise subject owner. It does not enable
 selected `max_age`, prompt combinations, public Reference pairwise issuance,
 UI, providers, new sessions or another account-selection authority.
 
+The separately selected [immediate-authentication profile](selected-oidc-pairwise-account-selection-fresh.md)
+adds only explicit `max_age=0`; this original constructor remains unchanged.
+
 Use `postgres.NewPairwiseAccountSelectionStore` with the actual same-primary
 `session/postgres.AccountSetExecutor`, existing OIDC `SubjectPolicy`, exact
 registered sector and versioned encrypted derivation key. Install and activate

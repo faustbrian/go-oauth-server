@@ -6,7 +6,7 @@ require (
 	github.com/faustbrian/go-authentication/v2 v2.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261130083606-721d265cbcf5
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261130085451-657d2a7416e0
+	github.com/faustbrian/go-oauth-server v0.0.0-20261220071553-6f3349ab74e3
 )
 
 require (

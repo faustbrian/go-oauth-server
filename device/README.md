@@ -52,9 +52,14 @@ Rolling lookup-key configurations must retain overlapping original keys.
 Collision checks use every retained namespace and at most eight globally
 ordered transaction advisory locks, independently of the active version and
 native caller-intent key. Disjoint retained sets cannot interoperate and are
-unsupported while original requests remain live/recoverable. A collision
-rejects that issuance without replacing the original request; a new issuance
-generates new codes. Changing the frozen device policy invalidates existing
+unsupported while original requests remain live/recoverable. An actual native
+code collision regenerates the pair once before reveal, only after the native
+owner proves that attempt did not commit. The retry retains the original
+tenant/client/scopes and any prebound session subject and exact consent revision;
+changed authority denies rather than selecting a replacement. A second collision,
+generic conflict, denial, cancellation or ambiguous/committed result never
+regenerates or reveals custody. Stores without the native collision signal
+continue to fail closed. Changing the frozen device policy invalidates existing
 requests rather than silently renewing or reinterpreting them.
 
 Install the existing shared rate-limit migration and append native

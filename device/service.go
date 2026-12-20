@@ -263,7 +263,14 @@ func (s *Service) executeWith(ctx context.Context, e oauth.DeviceExecution, exec
 	}()
 	out, err = execute(ctx, e)
 	if err != nil || ctx.Err() != nil {
-		return completionOnly(out), safeError(ctx, err)
+		public := safeError(ctx, err)
+		var collision deviceCodeCollision
+		freshNoncommit := out.Completion.Outcome == identity.CommitOutcomeNotCommitted && !out.Completion.Replayed
+		canceled := ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+		if e.Action == oauth.DeviceIssue && freshNoncommit && !canceled && public == ErrUnavailable && errors.As(err, &collision) && collision.DeviceCodeCollisionBinding() != ([32]byte{}) {
+			return completionOnly(out), collision
+		}
+		return completionOnly(out), public
 	}
 	if out.Completion.Outcome != identity.CommitOutcomeCommitted {
 		return completionOnly(out), ErrUnavailable
@@ -354,27 +361,51 @@ func (s *Service) authorize(ctx context.Context, r DeviceRequest, prepare func(c
 	if err != nil {
 		return out, safeError(ctx, err)
 	}
-	user, err := newUserCode()
-	if err != nil {
-		return out, err
+	return s.issueWithCodes(ctx, oauth.DeviceExecution{Action: oauth.DeviceIssue, Policy: s.config, Client: c, ClientAuthentication: r.ClientAuthentication, Network: r.Network}, execute)
+}
+
+type deviceCodeCollision interface {
+	error
+	DeviceCodeCollisionBinding() [32]byte
+}
+
+// Only an actual native duplicate with acknowledged rollback permits one new
+// pair before reveal. The native expectation narrows the retry to the original
+// binding, including any prebound subject and exact consent revision.
+func (s *Service) issueWithCodes(ctx context.Context, e oauth.DeviceExecution, execute deviceExecutor) (out Authorization, err error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		user, err := newUserCode()
+		if err != nil {
+			return out, err
+		}
+		code, err := oauth.NewToken()
+		if err != nil {
+			return out, ErrUnavailable
+		}
+		complete := s.config.VerificationURI + "?user_code=" + url.QueryEscape(user)
+		if len(complete) > int(s.config.VerificationURICompleteBytes) {
+			return out, ErrInvalidRequest
+		}
+		e.GeneratedDeviceCode, e.GeneratedUserCode = code, user
+		result, err := s.executeWith(ctx, e, execute)
+		out.Completion = result.Completion
+		if err != nil {
+			var collision deviceCodeCollision
+			if attempt == 0 && errors.As(err, &collision) {
+				e.ExpectedIssuanceBinding = collision.DeviceCodeCollisionBinding()
+				continue
+			}
+			return out, safeError(ctx, err)
+		}
+		if result.UserCode != user || !s.profile.Clock.Now().Before(result.ExpiresAt) || result.Interval != s.config.PollInterval {
+			return out, ErrUnavailable
+		}
+		return Authorization{Completion: result.Completion, DeviceCode: result.DeviceCode, UserCode: result.UserCode, VerificationURI: s.config.VerificationURI, VerificationURIComplete: complete, ExpiresAt: result.ExpiresAt, Interval: result.Interval}, nil
 	}
-	code, err := oauth.NewToken()
-	if err != nil {
-		return out, ErrUnavailable
-	}
-	complete := s.config.VerificationURI + "?user_code=" + url.QueryEscape(user)
-	if len(complete) > int(s.config.VerificationURICompleteBytes) {
-		return out, ErrInvalidRequest
-	}
-	result, err := s.executeWith(ctx, oauth.DeviceExecution{Action: oauth.DeviceIssue, Policy: s.config, Client: c, ClientAuthentication: r.ClientAuthentication, Network: r.Network, GeneratedDeviceCode: code, GeneratedUserCode: user}, execute)
-	out.Completion = result.Completion
-	if err != nil {
-		return out, err
-	}
-	if result.UserCode != user || !s.profile.Clock.Now().Before(result.ExpiresAt) || result.Interval != s.config.PollInterval {
-		return out, ErrUnavailable
-	}
-	return Authorization{Completion: result.Completion, DeviceCode: result.DeviceCode, UserCode: result.UserCode, VerificationURI: s.config.VerificationURI, VerificationURIComplete: complete, ExpiresAt: result.ExpiresAt, Interval: result.Interval}, nil
+	return out, ErrUnavailable
 }
 func (s *Service) review(ctx context.Context, r Verification) (oauth.DeviceSessionProjection, string, error) {
 	if !boundedText(r.Network, 128) {

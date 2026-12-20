@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Regenerate a colliding code pair once before reveal only on explicit native
+  known-noncommit proof, retaining the original client, subject, scopes and exact
+  consent revision. Unknown outcomes, denials and a second collision fail closed.
+
 - Add explicit pending issuance bound to native-derived existing consent and
   the genuine session subject. Missing or withdrawn consent fails closed;
   same-subject explicit approval and one-use polling remain required.

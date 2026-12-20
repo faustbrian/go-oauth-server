@@ -174,8 +174,9 @@ func (s *Service) selected(scopes []string) bool {
 }
 
 // ValidateAuthorization admits only the code/S256 request already selected by
-// core and genuine session custody. It projects selected login/none/consent and
-// max_age policy, but never creates authentication, consent or a continuation.
+// core and genuine session custody. It projects login/none/consent, the selected
+// login/consent set and max_age policy without creating authentication, consent
+// or a continuation.
 // Unselected prompt variants and identity-claim scopes are unavailable.
 func (s *Service) ValidateAuthorization(ctx context.Context, in oauth.OIDCAuthorizationInput) (oauth.OIDCAuthorizationProjection, error) {
 	ctx, stop, err := s.bounded(ctx)
@@ -200,7 +201,8 @@ func (s *Service) ValidateAuthorization(ctx context.Context, in oauth.OIDCAuthor
 	}
 	out := oauth.OIDCAuthorizationProjection{Accepted: true}
 	if in.Request.Prompt != "" || in.Request.MaxAge != nil {
-		if in.Request.Prompt != "" && in.Request.Prompt != "login" && in.Request.Prompt != "none" && in.Request.Prompt != "consent" {
+		combinedPrompt := oauth.OIDCLoginConsentPrompt(in.Request.Prompt)
+		if in.Request.Prompt != "" && in.Request.Prompt != "login" && in.Request.Prompt != "none" && in.Request.Prompt != "consent" && !combinedPrompt {
 			return oauth.OIDCAuthorizationProjection{}, oauth.ErrInvalidRequest
 		}
 		bindings, err := in.Session.Session.Bindings()
@@ -210,7 +212,7 @@ func (s *Service) ValidateAuthorization(ctx context.Context, in oauth.OIDCAuthor
 		out.Authentication = oauth.OIDCAuthenticationCurrent
 		// Core3.1.2.1: max_age=0 is equivalent to prompt=login. A new
 		// issuance/refresh of the same authentication is not reauthentication.
-		if in.Request.Prompt == "login" || in.Request.MaxAge != nil && *in.Request.MaxAge == 0 {
+		if in.Request.Prompt == "login" || combinedPrompt || in.Request.MaxAge != nil && *in.Request.MaxAge == 0 {
 			fresh := false
 			if original := in.Reauthentication; original != nil {
 				before, err := original.OriginalSession.Bindings()

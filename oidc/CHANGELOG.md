@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require genuine fresh authentication for the combined login/consent prompt
+  set while retaining native protected consent and original auth_time.
+
 - Project UserInfo from the optional native bearer-only source without a
   relying-party client selector. Preserve existing claim and deadline checks.
 

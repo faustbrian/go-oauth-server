@@ -141,6 +141,13 @@ native continuation with current session/CSRF custody. Denial issues no code or
 token and does not revoke prior consent. Use matching core/child/native versions;
 no additional schema or extension method is introduced.
 
+The selected `prompt=login consent` set also accepts `consent login`, retaining
+the original bytes and requiring both genuine fresh same-account password
+authentication and protected explicit approval. It reuses that original
+continuation and never renews its deadline. Existing consent or a refreshed old
+session cannot satisfy it; `none` combinations, duplicates, unknown values and
+`select_account` remain rejected. No new configuration or session owner is added.
+
 Native RP-initiated logout is separately selected with `EndSessionEndpoint`, the
 actual `SessionCookie` policy and native `RPInitiatedLogout`. `ParseEndSessionQuery`
 accepts the bounded standard hint/client/URI/state parameters; `Service.EndSession`

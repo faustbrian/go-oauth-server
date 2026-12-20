@@ -105,7 +105,7 @@ func (p *phase) captureAccountSelection(ctx context.Context, browser *oauth.Acco
 		}
 		return nil
 	}
-	if browser == nil || p.store.accountSelection == nil || p.input.Request.MaxAge != nil || !p.store.accountSelectionSubjectAllowed(p.client) || p.input.SubjectCandidate != nil && !p.pairwiseSelection() {
+	if browser == nil || p.store.accountSelection == nil || !p.store.admitsSelectedAge(p.input.Request) || !p.store.accountSelectionSubjectAllowed(p.client) || p.input.SubjectCandidate != nil && !p.pairwiseSelection() {
 		return oauth.ErrAccessDenied
 	}
 	network, err := netip.ParseAddr(p.input.Network)
@@ -150,7 +150,7 @@ func (p *phase) captureAccountSelection(ctx context.Context, browser *oauth.Acco
 }
 
 func (s *Store) openAccountSelection(ctx context.Context, target artifactRecord) (sessionpg.OAuthAccountSelectionContext, error) {
-	if s.accountSelection == nil || target.Payload.Request.Prompt != "select_account" || target.Payload.Request.MaxAge != nil || target.Payload.AccountSelection == "" || target.Grant.Subject != nil && (!s.pairwiseAccountSelection || target.Grant.Version <= 1) {
+	if s.accountSelection == nil || target.Payload.Request.Prompt != "select_account" || !s.admitsSelectedAge(target.Payload.Request) || target.Payload.AccountSelection == "" || target.Grant.Subject != nil && (!s.pairwiseAccountSelection || target.Grant.Version <= 1) {
 		return sessionpg.OAuthAccountSelectionContext{}, oauth.ErrAccessDenied
 	}
 	aad, err := s.accountSelectionAAD(target.Grant, target.Payload.Request)
@@ -273,7 +273,10 @@ func (p *phase) requireAccountSelection(ctx context.Context, w kernel.Work) erro
 	if p.input.Transition != approveInteraction || p.input.SelectedOriginalUser == "" || p.input.PreviousSource != nil || p.input.Grant.Subject != nil || p.input.Binding.ActorID != identity.ActorID(p.input.SelectedOriginalUser) || p.input.Binding.UserID != p.input.Grant.User || p.input.Request.Prompt != "select_account" {
 		return identity.ForbiddenError{}
 	}
-	return p.store.accountSelection.RequireOAuthAccountSelection(ctx, w, p, selected.context, selected.selection)
+	if err := p.store.accountSelection.RequireOAuthAccountSelection(ctx, w, p, selected.context, selected.selection); err != nil {
+		return err
+	}
+	return p.requireSelectedReauthentication(ctx, w)
 }
 
 func (p *phase) accountSelectionGrantUser(final bool) identity.UserID {

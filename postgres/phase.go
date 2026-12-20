@@ -87,6 +87,7 @@ type phase struct {
 	sessionAccess         *sessionAccessPhase
 	membershipObservation *organization.CredentialAuthorityObservation
 	accountSelection      *accountSelectionPhase
+	selectedFresh         *selectedFreshCustody
 }
 
 var _ kernel.FeaturePreparationContributor = (*phase)(nil)

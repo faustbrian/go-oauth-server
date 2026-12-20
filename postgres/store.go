@@ -144,6 +144,7 @@ type phaseInput struct {
 	SelectedOriginalUser        identity.UserID               `json:",omitempty"`
 	SelectedOriginalSource      []identity.FeatureField       `json:",omitempty"`
 	SelectionSource             *accountSelectionSource       `json:",omitempty"`
+	SelectedPreviousSource      []identity.FeatureField       `json:",omitempty"`
 }
 
 type consentMutation struct {
@@ -416,14 +417,17 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 		return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 	}
 	if selectionRequested {
-		if !sameJSON(current, target.Grant.Source) || !s.accountSelectionSubjectAllowed(c.Client) || target.Payload.Request.MaxAge != nil {
+		if !sameJSON(current, target.Grant.Source) || !s.accountSelectionSubjectAllowed(c.Client) || !s.admitsSelectedAge(target.Payload.Request) {
 			return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 		}
 		if c.Request.Approve {
 			if c.Request.AccountSelection == nil || c.SelectedSession.ValidateAt(s.now()) != nil {
 				return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 			}
-			authentication, err = s.authenticationPolicy(ctx, c.OIDC, client, target.Payload.Request, c.SelectedSession, nil)
+			authentication, err = s.selectedAuthenticationPolicy(ctx, c, target, client)
+			if errors.Is(err, oauth.ErrLoginRequired) {
+				return oauth.AuthorizeResult{}, err
+			}
 			if err != nil || authentication == nil || authentication.Requirement != oauth.OIDCAuthenticationCurrent {
 				return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
 			}
@@ -493,6 +497,11 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 		p.input.Binding.ActorID = identity.ActorID(originalUser)
 		p.input.Binding.SchemaID = identity.OAuthAccountSelectionContinuationOperation().SchemaID
 		p.input.Intent = s.intent("continue-selection", c.Request.Continuation, c.Request.AccountSelection.TargetSessionID, strings.Join(selected, " "), c.Request.Network)
+		if selectedAgeZero(target.Payload.Request) {
+			if err := p.captureSelectedReauthentication(c); err != nil {
+				return oauth.AuthorizeResult{}, err
+			}
+		}
 	}
 	if !c.Request.Approve {
 		p.input.Transition = denyInteraction
@@ -511,6 +520,9 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 	p.input.ObservationUntil = c.Session.ValidUntil()
 	if selection != nil {
 		p.input.ObservationUntil = minTime(p.input.ObservationUntil, minTime(c.SelectedSession.ValidUntil(), selection.selection.ValidUntil()))
+	}
+	if p.selectedFresh != nil {
+		p.input.ObservationUntil = minTime(p.input.ObservationUntil, c.ReauthenticatedSelection.ValidUntil())
 	}
 	p.browser = c.Request.Session
 	p.csrf = c.Request.CSRF

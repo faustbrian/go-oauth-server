@@ -234,6 +234,8 @@ github.com/faustbrian/go-oauth-server v0.0.0-20261220090202-8bf1e838186d h1:yw4E
 github.com/faustbrian/go-oauth-server v0.0.0-20261220090202-8bf1e838186d/go.mod h1:uQvtPmTcbv5s17GO/ALSkMavgx1ymGkLvkgJeaypaHQ=
 github.com/faustbrian/go-oauth-server v0.0.0-20261220093558-c25461093483 h1:M72CtaTZFOaFa/ngy9VTDCP9CUiIvVDl83di7e7jlvk=
 github.com/faustbrian/go-oauth-server v0.0.0-20261220093558-c25461093483/go.mod h1:uQvtPmTcbv5s17GO/ALSkMavgx1ymGkLvkgJeaypaHQ=
+github.com/faustbrian/go-oauth-server v0.0.0-20261220100522-f080494f443e h1:uc5ovsztH0Nhh47zZzlxrryicG7ejoNXfDsoIgDPgNc=
+github.com/faustbrian/go-oauth-server v0.0.0-20261220100522-f080494f443e/go.mod h1:uQvtPmTcbv5s17GO/ALSkMavgx1ymGkLvkgJeaypaHQ=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261214092814-6343888e886c h1:GRR0vq0Is2ti/02z66+iueGIvC6GuCSemWcy94yPhjU=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261214092814-6343888e886c/go.mod h1:DtL7CLQtNRsomkOQkS41exg7HeNgRfaVJOcSrExzXuE=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261220055602-ee601bd9edbd h1:Oh5tNG95ey8VTMxf2+6d99Xf6rqrR+Ta6ExN5qoyTNY=
@@ -250,6 +252,8 @@ github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220090341-82f089b81428 h1
 github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220090341-82f089b81428/go.mod h1:GLFqXyJMYBpmDVyP2jGuAlTZTSWxbnTFCS6ymmi0ysE=
 github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220093702-c60aa9e0f16b h1:iZ6APQKb4qV+GaXbaPysztEuxRuLrYDtWS8sfB4ulU8=
 github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220093702-c60aa9e0f16b/go.mod h1:NkJ6BRx/+sWj6Cvv8x7FS9NsjbN9BmqWWA4EIGuzaHw=
+github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220101240-0d5228136807 h1:WCRY2pNr2EJnxWs+rmnwcfX1xiEVY5JvbZkofWAI4AU=
+github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220101240-0d5228136807/go.mod h1:Xyk+3/L9dXRlQ8Z9uKIzaPthahxxAgtWRwZuuq57R/c=
 github.com/faustbrian/go-openapi/v2 v2.1.0 h1:inWkSpFr5R+6sxio1E++l+166RB7xM3Ifsde42I6As4=
 github.com/faustbrian/go-openapi/v2 v2.1.0/go.mod h1:BpEy2DPz/YR5C9gcBcKAxkG4fO+jo6WLwjNDy075MYY=
 github.com/faustbrian/go-organization v0.0.0-20261202083413-04c3c75c2bf0 h1:oFl5i5TBUbFcDYTNRrBMCSHkePUPQI7A8ShOucsO+Gk=

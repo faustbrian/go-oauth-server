@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into default-subject account selection with immediate reauthentication:
+  retain original actor A, actual enrolled B selection and independent new B
+  session/CSRF fences in the original OAuth Work, with metadata-only recovery.
+
 - Opt into pairwise account selection without eager original-user mappings;
   bind actual B once in original Work and recover approved or declined ambiguous
   completion as metadata only through existing native custody.

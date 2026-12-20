@@ -55,20 +55,25 @@ func (p selectAccountPolicy) Decide(ctx context.Context, c authorization.Decisio
 }
 
 type selectAccountFixture struct {
-	f          authenticatedPasswordFixture
-	service    *oauth.Service
-	child      *op.Service
-	accounts   *sessionpg.AccountSetExecutor
-	browser    sessionpg.AccountSetBrowser
-	a, b       sessionpg.AccountSetMemberRequest
-	selected   auth.BearerCredential
-	selectedID string
-	store      *oauthpg.Store
-	signing    *oauth.SigningService
-	onContinue *func()
+	f                   authenticatedPasswordFixture
+	service             *oauth.Service
+	child               *op.Service
+	accounts            *sessionpg.AccountSetExecutor
+	browser             sessionpg.AccountSetBrowser
+	a, b                sessionpg.AccountSetMemberRequest
+	selected            auth.BearerCredential
+	selectedID          string
+	store               *oauthpg.Store
+	signing             *oauth.SigningService
+	onContinue          *func()
+	selectedSignInAgain func() (auth.BearerCredential, session.CSRFToken)
 }
 
 func nativeSelectAccountFixture(t *testing.T, faults ...*oauthCommitFault) selectAccountFixture {
+	return nativeSelectAccountFixtureProfile(t, false, faults...)
+}
+
+func nativeSelectAccountFixtureProfile(t *testing.T, immediateSelectedFreshness bool, faults ...*oauthCommitFault) selectAccountFixture {
 	t.Helper()
 	f := passwordFixture(t, faults...)
 	_, _, signing, _, _ := oidcFixture(t, &f)
@@ -132,7 +137,7 @@ func nativeSelectAccountFixture(t *testing.T, faults ...*oauthCommitFault) selec
 	if _, err := accounts.Enroll(f.ctx, sessionpg.EnrollAccountSetRequest{Browser: browser, Joining: a, IdempotencyKey: firstKey}); err != nil {
 		t.Fatal("actual original member enrollment", err)
 	}
-	selected, selectedCSRF := f.anotherUser()
+	selected, selectedCSRF, selectedSignInAgain := f.anotherUserWithReauthentication()
 	b := member(selected, selectedCSRF)
 	secondKey, _ := identity.NewIdempotencyKey([]byte("oidc-account-second"))
 	if _, err := accounts.Enroll(f.ctx, sessionpg.EnrollAccountSetRequest{Browser: browser, Current: a, Joining: b, ExpectedSetVersion: 1, IdempotencyKey: secondKey}); err != nil {
@@ -144,6 +149,9 @@ func nativeSelectAccountFixture(t *testing.T, faults ...*oauthCommitFault) selec
 	}
 	selectedSpec, _ := observed.Session.Bindings()
 	store, err := oauthpg.NewAccountSelectionStore(f.pool, f.oauth, f.keys, accounts)
+	if immediateSelectedFreshness {
+		store, err = oauthpg.NewFreshAccountSelectionStore(f.pool, f.oauth, f.keys, accounts)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +172,7 @@ func nativeSelectAccountFixture(t *testing.T, faults ...*oauthCommitFault) selec
 	if err != nil {
 		t.Fatal(err)
 	}
-	return selectAccountFixture{f: f, service: service, child: child, accounts: accounts, browser: browser, a: a, b: b, selected: selected, selectedID: selectedSpec.SessionID, store: store, signing: signing, onContinue: onContinue}
+	return selectAccountFixture{f: f, service: service, child: child, accounts: accounts, browser: browser, a: a, b: b, selected: selected, selectedID: selectedSpec.SessionID, store: store, signing: signing, onContinue: onContinue, selectedSignInAgain: selectedSignInAgain}
 }
 
 func TestNativeOIDCSelectAccountBRequiresActualNativeSelection(t *testing.T) {

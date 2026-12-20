@@ -140,9 +140,10 @@ type Store struct {
 	modernKeyedExchange  bool
 	legacyKeyedExchange  bool
 
-	bearerUserInfo           bearerUserInfoProfile
-	accountSelection         *sessionpg.AccountSetExecutor
-	pairwiseAccountSelection bool
+	bearerUserInfo             bearerUserInfoProfile
+	accountSelection           *sessionpg.AccountSetExecutor
+	pairwiseAccountSelection   bool
+	selectedImmediateFreshness bool
 }
 
 var _ oauth.Store = (*Store)(nil)

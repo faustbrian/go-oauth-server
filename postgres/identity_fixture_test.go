@@ -48,20 +48,21 @@ import (
 )
 
 type authenticatedPasswordFixture struct {
-	ctx                        context.Context
-	pool                       *database.Pool
-	tenant                     identity.TenantID
-	browser                    auth.BearerCredential
-	csrf                       session.CSRFToken
-	sessions                   *session.SessionService
-	keys                       *keyring.Provider
-	oauth                      oauthpostgres.Config
-	signOut                    func()
-	changePassword             func()
-	signInAgain                func() (auth.BearerCredential, session.CSRFToken)
-	anotherUser                func() (auth.BearerCredential, session.CSRFToken)
-	anotherUserWithCredentials func(func(string, []byte)) (auth.BearerCredential, session.CSRFToken)
-	phoneInput                 *nativePhoneInput
+	ctx                             context.Context
+	pool                            *database.Pool
+	tenant                          identity.TenantID
+	browser                         auth.BearerCredential
+	csrf                            session.CSRFToken
+	sessions                        *session.SessionService
+	keys                            *keyring.Provider
+	oauth                           oauthpostgres.Config
+	signOut                         func()
+	changePassword                  func()
+	signInAgain                     func() (auth.BearerCredential, session.CSRFToken)
+	anotherUser                     func() (auth.BearerCredential, session.CSRFToken)
+	anotherUserWithCredentials      func(func(string, []byte)) (auth.BearerCredential, session.CSRFToken)
+	anotherUserWithReauthentication func() (auth.BearerCredential, session.CSRFToken, func() (auth.BearerCredential, session.CSRFToken))
+	phoneInput                      *nativePhoneInput
 }
 
 func installFixtureNativeCapabilityHistory(t *testing.T, ctx context.Context, db *sql.DB) {
@@ -565,7 +566,7 @@ func passwordFixtureWithSignupRecovery(t *testing.T, change bool, profileSchema 
 		}
 		return auth.NewBearerCredential(cookies[0].Value), csrf
 	}
-	anotherUser := func(consumeCredentials func(string, []byte)) (auth.BearerCredential, session.CSRFToken) {
+	anotherUser := func(consumeCredentials func(string, []byte)) (auth.BearerCredential, session.CSRFToken, func() (auth.BearerCredential, session.CSRFToken)) {
 		// A separate browser performs the same public registration/confirmation/
 		// sign-in journey. No identity/session rows or authority are fabricated.
 		previous := client.Jar
@@ -615,17 +616,24 @@ func passwordFixtureWithSignupRecovery(t *testing.T, change bool, profileSchema 
 				consumeCredentials(address, borrowedPassword)
 			}()
 		}
-		flow = preauth("password")
-		status, body, headers, cookies := call("/v1/password/signin", map[string]any{"flowID": string(flow.FlowID), "identifier": address, "password": password, "callbackURL": origin + "/confirm"}, "")
-		var signed passwordhttp.SigninResponse
-		if status != 200 || json.Unmarshal(body, &signed) != nil || !signed.SignedIn || signed.CommitOutcome != "committed" || len(cookies) != 1 {
-			t.Fatal("second-user real sign-in failed", status)
+		signinAgain := func() (auth.BearerCredential, session.CSRFToken) {
+			previous := client.Jar
+			client.Jar, _ = cookiejar.New(nil)
+			defer func() { client.Jar = previous }()
+			flow := preauth("password")
+			status, body, headers, cookies := call("/v1/password/signin", map[string]any{"flowID": string(flow.FlowID), "identifier": address, "password": password, "callbackURL": origin + "/confirm"}, "")
+			var signed passwordhttp.SigninResponse
+			if status != 200 || json.Unmarshal(body, &signed) != nil || !signed.SignedIn || signed.CommitOutcome != "committed" || len(cookies) != 1 {
+				t.Fatal("second-user real sign-in failed", status)
+			}
+			csrf, err := session.ParseCSRFToken(headers.Get("X-CSRF-Token"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return auth.NewBearerCredential(cookies[0].Value), csrf
 		}
-		csrf, err := session.ParseCSRFToken(headers.Get("X-CSRF-Token"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return auth.NewBearerCredential(cookies[0].Value), csrf
+		bearer, csrf := signinAgain()
+		return bearer, csrf, signinAgain
 	}
 	phoneKeys, err := keyring.New(map[string][]byte{"delivery-envelope": material("delivery-envelope")})
 	if err != nil {
@@ -634,7 +642,15 @@ func passwordFixtureWithSignupRecovery(t *testing.T, change bool, profileSchema 
 	phoneCandidate := []byte(candidate)
 	phoneSessionKey := material("session-token")
 	t.Cleanup(func() { clear(phoneCandidate); clear(phoneSessionKey) })
-	return authenticatedPasswordFixture{ctx: ctx, pool: pool, tenant: baselineTenant, browser: browser, csrf: csrf, sessions: sessions, keys: keys, oauth: config, signOut: signOut, changePassword: changePassword, signInAgain: signInAgain, anotherUser: func() (auth.BearerCredential, session.CSRFToken) { return anotherUser(nil) }, anotherUserWithCredentials: anotherUser,
+	return authenticatedPasswordFixture{ctx: ctx, pool: pool, tenant: baselineTenant, browser: browser, csrf: csrf, sessions: sessions, keys: keys, oauth: config, signOut: signOut, changePassword: changePassword, signInAgain: signInAgain, anotherUser: func() (auth.BearerCredential, session.CSRFToken) {
+		bearer, csrf, _ := anotherUser(nil)
+		return bearer, csrf
+	}, anotherUserWithCredentials: func(consume func(string, []byte)) (auth.BearerCredential, session.CSRFToken) {
+		bearer, csrf, _ := anotherUser(consume)
+		return bearer, csrf
+	}, anotherUserWithReauthentication: func() (auth.BearerCredential, session.CSRFToken, func() (auth.BearerCredential, session.CSRFToken)) {
+		return anotherUser(nil)
+	},
 		phoneInput: &nativePhoneInput{signin: graph.signin, signup: graph.signup, hibp: graph.hibp, keys: phoneKeys, identifier: address, password: phoneCandidate, sessionKey: phoneSessionKey}}
 }
 

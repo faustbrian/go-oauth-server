@@ -19,6 +19,7 @@ type oauthCommitFault struct {
 	armed, hit                 atomic.Bool
 	before                     bool
 	signup, capabilityIssuance bool
+	accountSet                 bool
 	beforeWrite                func([]byte)
 }
 
@@ -56,6 +57,7 @@ func (c *oauthFaultConn) Write(p []byte) (int, error) {
 func (c *oauthFaultConn) isEffectQuery(query []byte) bool {
 	return bytes.Contains(query, []byte(`INSERT INTO "oauth_store".effects(`)) ||
 		bytes.Contains(query, []byte(`INSERT INTO "oauth_store".device_effects(`)) ||
+		c.fault.accountSet && bytes.Contains(query, []byte(`.session_account_set_effects(`)) ||
 		c.fault.signup && bytes.Contains(query, []byte(`INSERT INTO identity.registration_bindings(`)) ||
 		c.fault.capabilityIssuance && bytes.Contains(query, []byte(`INSERT INTO public.capability_identity_one_use(`))
 }

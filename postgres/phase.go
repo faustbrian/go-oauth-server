@@ -86,6 +86,7 @@ type phase struct {
 	sessionProof          *sessionProofPhase
 	sessionAccess         *sessionAccessPhase
 	membershipObservation *organization.CredentialAuthorityObservation
+	accountSelection      *accountSelectionPhase
 }
 
 var _ kernel.FeaturePreparationContributor = (*phase)(nil)
@@ -108,6 +109,9 @@ func organizationAPIKeyOperation(name string) identity.FeatureOperation {
 	return identity.FeatureOperation{Owner: "oauth-server", OperationID: name, SchemaID: name + ".organization-api-key-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 }
 func (p *phase) operation(name string) identity.FeatureOperation {
+	if name == "identity.oauth-server.continue" && p.input.SelectedOriginalUser != "" {
+		return identity.OAuthAccountSelectionContinuationOperation()
+	}
 	if name == dynamicRegistrationOperation {
 		return p.registrationOperation()
 	}
@@ -136,6 +140,9 @@ func (p *phase) operation(name string) identity.FeatureOperation {
 }
 func (p *phase) FeatureOperations() []identity.FeatureOperation {
 	operations := []identity.FeatureOperation{operation("identity.oauth-server.authorize"), operation("identity.oauth-server.continue"), operation("identity.oauth-server.token"), operation("identity.oauth-server.revoke"), workloadOperation("identity.oauth-server.token"), workloadOperation("identity.oauth-server.revoke")}
+	if p.store != nil && p.store.accountSelection != nil {
+		operations = append(operations, identity.OAuthAccountSelectionContinuationOperation())
+	}
 	if p.store != nil && p.store.config.Protocol.APIKeyExchange != nil {
 		if p.store.organizationAPIKeyID != "" {
 			operations = append(operations, organizationAPIKeyOperation("identity.oauth-server.token"), organizationAPIKeyOperation("identity.oauth-server.revoke"))
@@ -389,7 +396,8 @@ func (p *phase) execute(ctx context.Context) (result identity.CommandResult, exe
 	if err := p.buildCommand(); err != nil {
 		return identity.CommandResult{}, err
 	}
-	return p.coordinator.ExecutePreparedFeature(ctx, p.command, p.plan)
+	result, executeErr = p.coordinator.ExecutePreparedFeature(ctx, p.command, p.plan)
+	return result, executeErr
 }
 
 func (p *phase) buildCommand() error {
@@ -739,7 +747,11 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 	// Public-client revocation is authorized by exact client-bound token
 	// possession, not by an active end-user browser. Disabling an account must
 	// not prevent revoking its old grant. Issuance always checks current epochs.
-	if p.browserRequired() || i.Transition == exchangeCode || i.Transition == rotateRefresh || i.Transition == exchangeHumanCode {
+	if i.SelectedOriginalUser != "" {
+		if err := p.requireAccountSelection(ctx, w); err != nil {
+			return err
+		}
+	} else if p.browserRequired() || i.Transition == exchangeCode || i.Transition == rotateRefresh || i.Transition == exchangeHumanCode {
 		original, err := sessionpg.OriginalSessionFromFields(g.Tenant, g.User, g.Source)
 		if err != nil {
 			return identity.ForbiddenError{}
@@ -790,6 +802,11 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 					return identity.ForbiddenError{}
 				}
 			}
+		}
+	}
+	if i.Transition == createInteraction && i.Request.Prompt == "select_account" {
+		if err := p.requireAccountSelection(ctx, w); err != nil {
+			return err
 		}
 	}
 	if err := p.checkSubjectBinding(ctx, w, final); err != nil {
@@ -861,7 +878,7 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 	if p.store.config.Protocol.APIKeyExchange != nil {
 		keyColumn = "api_key_source"
 	}
-	rows, err := w.Query(ctx, `SELECT state,version::text,client_version::text,client_fingerprint,source_session,scopes,resource,expires_at,`+workloadColumn+`,`+keyColumn+` FROM `+p.store.schema+`.grants WHERE grant_id=$1 AND tenant_id=$2 AND COALESCE(user_id,'')=$3 AND client_id=$4 FOR UPDATE`, g.ID, string(g.Tenant), string(g.User), g.ClientID)
+	rows, err := w.Query(ctx, `SELECT state,version::text,client_version::text,client_fingerprint,source_session,scopes,resource,expires_at,`+workloadColumn+`,`+keyColumn+` FROM `+p.store.schema+`.grants WHERE grant_id=$1 AND tenant_id=$2 AND COALESCE(user_id,'')=$3 AND client_id=$4 FOR UPDATE`, g.ID, string(g.Tenant), string(p.accountSelectionGrantUser(final)), g.ClientID)
 	if err != nil {
 		return err
 	}
@@ -893,6 +910,9 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 	expectedSource := g.Source
 	if i.PreviousSource != nil && !(final && p.applied) {
 		expectedSource = i.PreviousSource
+	}
+	if i.SelectedOriginalUser != "" && !(final && p.applied) {
+		expectedSource = i.SelectedOriginalSource
 	}
 	if decodeJSON(source, &originalFields) != nil || !sameJSON(originalFields, expectedSource) {
 		return identity.ForbiddenError{}
@@ -1351,6 +1371,9 @@ func (p *phase) restore(ctx context.Context, generation uint64, wire []byte, ini
 	if out.Schema != 1 || out.Generation != generation || out.Input.Configuration != p.store.identity || out.Input.Binding != p.input.Binding || !p.metadataRecovery && out.Input.Intent != p.input.Intent || !transitionMatches || out.Input.Grant.ID != p.input.Grant.ID || out.Input.Grant.ClientFingerprint != clientFingerprint(p.client) || !sameJSON(out.Input.Grant.Source, p.input.Grant.Source) {
 		return identity.ForbiddenError{}
 	}
+	if p.metadataRecovery && p.input.SelectedOriginalUser != "" && (out.Input.SelectedOriginalUser != p.input.SelectedOriginalUser || !sameJSON(out.Input.SelectedOriginalSource, p.input.SelectedOriginalSource) || out.Input.SelectionSource == nil || out.Input.Grant.User != p.input.Grant.User) {
+		return identity.ForbiddenError{}
+	}
 	if !initial && !sameJSON(out.Input, p.input) {
 		return identity.ForbiddenError{}
 	}
@@ -1676,6 +1699,9 @@ func (p *phase) authorizationResult(r identity.CommandResult) oauth.AuthorizeRes
 		out.Outcome = oauth.ConsentRequired
 		if p.input.Authentication != nil && p.input.Authentication.Requirement == oauth.OIDCAuthenticationFresh {
 			out.Outcome = oauth.FreshAuthenticationRequired
+		}
+		if p.input.Request.Prompt == "select_account" {
+			out.Outcome = oauth.AccountSelectionRequired
 		}
 		out.Continuation = p.generatedToken(oauth.TokenContinuation)
 		out.ExpiresAt = p.generatedExpiry(oauth.TokenContinuation)

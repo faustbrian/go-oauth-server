@@ -78,15 +78,16 @@ type grantRecord struct {
 	SessionMembership    *sessionAccessMembershipSource `json:",omitempty"`
 }
 type artifactPayload struct {
-	Schema         uint32
-	Request        oauth.AuthorizationRequest
-	Scopes         []string
-	Subject        string                 `json:",omitempty"`
-	SigningKeyID   string                 `json:",omitempty"`
-	Exchange       *exchangeLineage       `json:",omitempty"`
-	HumanExchange  *humanExchangeLineage  `json:",omitempty"`
-	HumanRefresh   *humanRefreshIssuance  `json:",omitempty"`
-	APIKeyExchange *apiKeyExchangeLineage `json:",omitempty"`
+	Schema           uint32
+	Request          oauth.AuthorizationRequest
+	Scopes           []string
+	Subject          string                 `json:",omitempty"`
+	SigningKeyID     string                 `json:",omitempty"`
+	Exchange         *exchangeLineage       `json:",omitempty"`
+	HumanExchange    *humanExchangeLineage  `json:",omitempty"`
+	HumanRefresh     *humanRefreshIssuance  `json:",omitempty"`
+	APIKeyExchange   *apiKeyExchangeLineage `json:",omitempty"`
+	AccountSelection string                 `json:",omitempty"`
 }
 type artifactRecord struct {
 	ID                   string
@@ -139,6 +140,10 @@ type phaseInput struct {
 	HumanRefresh                *humanRefreshIssuance         `json:",omitempty"`
 	ExchangeObservation         *exchangeObservation          `json:",omitempty"`
 	APIKeyExchange              *apiKeyExchangeLineage        `json:",omitempty"`
+	AccountSelection            string                        `json:",omitempty"`
+	SelectedOriginalUser        identity.UserID               `json:",omitempty"`
+	SelectedOriginalSource      []identity.FeatureField       `json:",omitempty"`
+	SelectionSource             *accountSelectionSource       `json:",omitempty"`
 }
 
 type consentMutation struct {
@@ -270,7 +275,7 @@ func (s *Store) Authorize(ctx context.Context, c oauth.AuthorizationCommand) (oa
 		return oauth.AuthorizeResult{}, err
 	}
 	defer stop()
-	if !boundedText(c.Network, 128) || !boundedText(c.Request.ClientID, 128) || !boundedText(c.Request.RedirectURI, 2048) || !boundedText(c.Request.CodeChallenge, 43) || !boundedText(c.Request.Resource, 2048) || c.Request.State != "" && !boundedText(c.Request.State, 1024) || c.Request.Nonce != "" && !boundedText(c.Request.Nonce, 256) || c.Request.Prompt != "" && c.Request.Prompt != "login" && c.Request.Prompt != "none" && c.Request.Prompt != "consent" && !oauth.OIDCLoginConsentPrompt(c.Request.Prompt) {
+	if !boundedText(c.Network, 128) || !boundedText(c.Request.ClientID, 128) || !boundedText(c.Request.RedirectURI, 2048) || !boundedText(c.Request.CodeChallenge, 43) || !boundedText(c.Request.Resource, 2048) || c.Request.State != "" && !boundedText(c.Request.State, 1024) || c.Request.Nonce != "" && !boundedText(c.Request.Nonce, 256) || c.Request.Prompt != "" && c.Request.Prompt != "login" && c.Request.Prompt != "none" && c.Request.Prompt != "consent" && c.Request.Prompt != "select_account" && !oauth.OIDCLoginConsentPrompt(c.Request.Prompt) {
 		return oauth.AuthorizeResult{}, oauth.ErrInvalidRequest
 	}
 	if c.Request.Scopes, err = selectedScopes(c.Request.Scopes); err != nil {
@@ -350,6 +355,9 @@ func (s *Store) Authorize(ctx context.Context, c oauth.AuthorizationCommand) (oa
 		p.input.Grant.ExpiresAt = minTime(p.input.Grant.ExpiresAt, approved.ExpiresAt)
 	}
 	p.bind(command, "identity.oauth-server.authorize", string(command))
+	if err := p.captureAccountSelection(ctx, c.AccountSelection); err != nil {
+		return oauth.AuthorizeResult{}, err
+	}
 	result, err := p.execute(ctx)
 	if err != nil {
 		return oauth.AuthorizeResult{CommandID: command, Outcome: authorizeOutcome(result)}, publicError(ctx, err, oauth.ErrAccessDenied)
@@ -403,7 +411,24 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 	}
 	var authentication *authenticationSelection
 	var previous []identity.FeatureField
-	if c.Request.Approve && authenticationRequested(target.Payload.Request) {
+	selectionRequested := target.Payload.Request.Prompt == "select_account"
+	if !selectionRequested && (c.Request.AccountSelection != nil || c.SelectedSession.Authenticated) {
+		return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
+	}
+	if selectionRequested {
+		if !sameJSON(current, target.Grant.Source) || c.Client.SubjectRegistration != nil || target.Payload.Request.MaxAge != nil {
+			return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
+		}
+		if c.Request.Approve {
+			if c.Request.AccountSelection == nil || c.SelectedSession.ValidateAt(s.now()) != nil {
+				return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
+			}
+			authentication, err = s.authenticationPolicy(ctx, c.OIDC, client, target.Payload.Request, c.SelectedSession, nil)
+			if err != nil || authentication.Requirement != oauth.OIDCAuthenticationCurrent {
+				return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
+			}
+		}
+	} else if c.Request.Approve && authenticationRequested(target.Payload.Request) {
 		original, err := sessionpg.OriginalSessionFromFields(target.Grant.Tenant, target.Grant.User, target.Grant.Source)
 		if err != nil {
 			return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
@@ -432,7 +457,34 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 	if !scopeSubset(selected, target.Payload.Scopes) || !oauth.OIDCScopesComplete(selected) {
 		return oauth.AuthorizeResult{}, oauth.ErrInvalidScope
 	}
+	var selection *accountSelectionPhase
+	originalUser, originalSource := target.Grant.User, target.Grant.Source
+	if selectionRequested && c.Request.Approve {
+		selection, err = s.selectAccount(ctx, c, target)
+		if err != nil {
+			return oauth.AuthorizeResult{}, err
+		}
+		defer clear(selection.context.SelectionKey[:])
+		chosen, err := selection.selection.SelectedSession().Bindings()
+		if err != nil {
+			return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
+		}
+		target.Grant.User = chosen.UserID
+		target.Grant.Source, err = sessionpg.OriginalSessionFields(selection.selection.SelectedSession())
+		if err != nil {
+			return oauth.AuthorizeResult{}, oauth.ErrAccessDenied
+		}
+	}
 	p := s.targetPhase(target, client, approveInteraction, "identity.oauth-server.continue", target.Transition, s.intent("continue", c.Request.Continuation, fmt.Sprint(c.Request.Approve), strings.Join(selected, " "), c.Request.Network), c.Request.Network)
+	if selection != nil {
+		p.accountSelection = selection
+		p.input.SelectedOriginalUser, p.input.SelectedOriginalSource = originalUser, originalSource
+		scope := selection.selection.Scope()
+		p.input.SelectionSource = &accountSelectionSource{OriginalCommandID: scope.OriginalCommandID, Source: scope.Source, BeforeVersion: scope.BeforeVersion, AfterVersion: scope.AfterVersion, RequestFingerprint: scope.RequestFingerprint}
+		p.input.Binding.ActorID = identity.ActorID(originalUser)
+		p.input.Binding.SchemaID = identity.OAuthAccountSelectionContinuationOperation().SchemaID
+		p.input.Intent = s.intent("continue-selection", c.Request.Continuation, c.Request.AccountSelection.TargetSessionID, strings.Join(selected, " "), c.Request.Network)
+	}
 	if !c.Request.Approve {
 		p.input.Transition = denyInteraction
 	} else {
@@ -448,6 +500,9 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 	p.input.Scopes = slices.Clone(selected)
 	p.input.Authentication, p.input.PreviousSource = authentication, previous
 	p.input.ObservationUntil = c.Session.ValidUntil()
+	if selection != nil {
+		p.input.ObservationUntil = minTime(p.input.ObservationUntil, minTime(c.SelectedSession.ValidUntil(), selection.selection.ValidUntil()))
+	}
 	p.browser = c.Request.Session
 	p.csrf = c.Request.CSRF
 	p.observation = c.Session

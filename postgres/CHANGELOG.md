@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Consume actual committed browser account selection within the original
+  one-use OAuth continuation, preserving encrypted server-key custody, original
+  protocol bindings and metadata-only uncertain-commit recovery.
+
 - Admit the combined OIDC login/consent prompt set through the existing fresh
   authentication and explicit consent continuation without renewing custody.
 

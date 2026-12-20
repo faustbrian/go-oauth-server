@@ -119,7 +119,13 @@ func (p *phase) mutateOAuth(ctx context.Context, w kernel.Work) error {
 		}
 		var n int64
 		var err error
-		if i.PreviousSource != nil {
+		if i.SelectedOriginalUser != "" {
+			consent := ""
+			if p.store.config.ConsentManagement {
+				consent = " AND consent_id IS NULL"
+			}
+			n, err = w.Exec(ctx, `UPDATE `+s+`.grants SET state=$3,scopes=$4::jsonb,source_session=$5::jsonb,user_id=$6,version=version+1 WHERE grant_id=$1 AND version=$2::numeric AND state='active' AND user_id=$7`+consent, g.ID, strconv.FormatUint(g.Version, 10), state, string(grantScopes), string(source), string(g.User), string(i.SelectedOriginalUser))
+		} else if i.PreviousSource != nil {
 			n, err = w.Exec(ctx, `UPDATE `+s+`.grants SET state=$3,scopes=$4::jsonb,source_session=$5::jsonb,version=version+1 WHERE grant_id=$1 AND version=$2::numeric AND state='active'`, g.ID, strconv.FormatUint(g.Version, 10), state, string(grantScopes), string(source))
 		} else {
 			n, err = w.Exec(ctx, `UPDATE `+s+`.grants SET state=$3,scopes=$4::jsonb,version=version+1 WHERE grant_id=$1 AND version=$2::numeric AND state='active'`, g.ID, strconv.FormatUint(g.Version, 10), state, string(grantScopes))
@@ -207,7 +213,11 @@ func (p *phase) mutateOAuth(ctx context.Context, w kernel.Work) error {
 			return err
 		}
 	}
-	payload, err := json.Marshal(artifactPayload{Schema: 1, Request: i.Request, Scopes: i.Scopes, Subject: p.output.Subject, SigningKeyID: p.output.SigningKeyID, Exchange: i.Exchange, HumanExchange: i.HumanExchange, HumanRefresh: i.HumanRefresh, APIKeyExchange: i.APIKeyExchange})
+	selection := ""
+	if i.Transition == createInteraction {
+		selection = i.AccountSelection
+	}
+	payload, err := json.Marshal(artifactPayload{Schema: 1, Request: i.Request, Scopes: i.Scopes, Subject: p.output.Subject, SigningKeyID: p.output.SigningKeyID, Exchange: i.Exchange, HumanExchange: i.HumanExchange, HumanRefresh: i.HumanRefresh, APIKeyExchange: i.APIKeyExchange, AccountSelection: selection})
 	if err != nil {
 		return identity.UnavailableError{}
 	}

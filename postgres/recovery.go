@@ -29,13 +29,16 @@ import (
 // Session, Token and ClientAuthentication are borrowed secret custody; never
 // log or serialize them.
 type RecoveryRequest struct {
-	OperationID          string
-	CommandID            identity.CommandID
-	ClientID             string
-	TenantID             identity.TenantID
-	Session              auth.BearerCredential
-	Token                string
-	ClientAuthentication oauth.ClientAuthentication
+	OperationID string
+	CommandID   identity.CommandID
+	ClientID    string
+	TenantID    identity.TenantID
+	Session     auth.BearerCredential
+	// AccountSelectionSession is the independently authenticated chosen cookie
+	// for selection-continuation metadata only. It accepts no user ID or receipt.
+	AccountSelectionSession auth.BearerCredential
+	Token                   string
+	ClientAuthentication    oauth.ClientAuthentication
 	// ConsentID selects only the original consent-delete/update record. It must be
 	// empty for other variants and conveys no authority without exact original
 	// current browser, tenant/client and authenticated retained preparation.
@@ -113,6 +116,7 @@ func (s *Store) Recover(ctx context.Context, request RecoveryRequest) (out Recov
 	}
 	var p *phase
 	var observed session.GetResult
+	var selectedObserved session.GetResult
 	var clientProof *clientAuthenticationSnapshot
 	defer func() {
 		if err == nil {
@@ -123,6 +127,9 @@ func (s *Store) Recover(ctx context.Context, request RecoveryRequest) (out Recov
 		}
 	}()
 	authenticationContinuation := false
+	if request.AccountSelectionSession.Token() != "" && request.OperationID != "identity.oauth-server.continue" {
+		return out, oauth.ErrInvalidRequest
+	}
 	if request.OperationID != "identity.oauth-server.consent-delete" && request.OperationID != "identity.oauth-server.consent-update" && request.ConsentID != "" {
 		return out, oauth.ErrInvalidRequest
 	}
@@ -194,6 +201,16 @@ func (s *Store) Recover(ctx context.Context, request RecoveryRequest) (out Recov
 				return out, publicError(ctx, err, oauth.ErrAccessDenied)
 			}
 			authenticationContinuation = authenticationRequested(target.Payload.Request)
+			if target.Payload.Request.Prompt == "select_account" {
+				p, selectedObserved, err = s.accountSelectionRecoveryPhase(ctx, request, client, target, observed)
+				if err != nil {
+					return out, err
+				}
+				break
+			}
+			if request.AccountSelectionSession.Token() != "" {
+				return out, oauth.ErrInvalidRequest
+			}
 			if target.Grant.Tenant != bindings.TenantID || target.Grant.User != bindings.UserID || !authenticationContinuation && (request.CommandID != target.Transition || !sameJSON(source, target.Grant.Source)) {
 				return out, oauth.ErrAccessDenied
 			}
@@ -367,6 +384,9 @@ func (s *Store) Recover(ctx context.Context, request RecoveryRequest) (out Recov
 		p.output = preparedOutput{}
 	}
 	if request.Session.Token() != "" && observed.ValidateAt(s.now()) != nil {
+		return out, oauth.ErrAccessDenied
+	}
+	if selectedObserved.Authenticated && selectedObserved.ValidateAt(s.now()) != nil {
 		return out, oauth.ErrAccessDenied
 	}
 	result, err := p.coordinator.RecoverFeatureCommand(ctx, p.query(), p.caller())

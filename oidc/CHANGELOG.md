@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Retain the explicit native account-selection outcome through the OIDC
+  authorization boundary without treating selection as fresh authentication.
+
 - Require genuine fresh authentication for the combined login/consent prompt
   set while retaining native protected consent and original auth_time.
 

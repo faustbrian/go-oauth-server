@@ -145,8 +145,16 @@ The selected `prompt=login consent` set also accepts `consent login`, retaining
 the original bytes and requiring both genuine fresh same-account password
 authentication and protected explicit approval. It reuses that original
 continuation and never renews its deadline. Existing consent or a refreshed old
-session cannot satisfy it; `none` combinations, duplicates, unknown values and
-`select_account` remain rejected. No new configuration or session owner is added.
+session cannot satisfy it; `none` combinations, duplicates and unknown values
+remain rejected. This combined profile adds no configuration or session owner.
+
+Standalone `select_account` has a separate [bounded native profile](../docs/selected-oidc-account-selection.md).
+It requires an actual committed account-set choice and the original one-use
+OAuth continuation, not same-user reauthentication. Only default-subject clients
+with `SubjectRegistration=nil` are selected; pairwise, selected `max_age` and
+selection prompt combinations explicitly deny. The four extension methods are
+unchanged, and signed `auth_time` remains the selected session's actual original
+password authentication time.
 
 Native RP-initiated logout is separately selected with `EndSessionEndpoint`, the
 actual `SessionCookie` policy and native `RPInitiatedLogout`. `ParseEndSessionQuery`

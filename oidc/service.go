@@ -202,8 +202,11 @@ func (s *Service) ValidateAuthorization(ctx context.Context, in oauth.OIDCAuthor
 	out := oauth.OIDCAuthorizationProjection{Accepted: true}
 	if in.Request.Prompt != "" || in.Request.MaxAge != nil {
 		combinedPrompt := oauth.OIDCLoginConsentPrompt(in.Request.Prompt)
-		if in.Request.Prompt != "" && in.Request.Prompt != "login" && in.Request.Prompt != "none" && in.Request.Prompt != "consent" && !combinedPrompt {
+		if in.Request.Prompt != "" && in.Request.Prompt != "login" && in.Request.Prompt != "none" && in.Request.Prompt != "consent" && in.Request.Prompt != "select_account" && !combinedPrompt {
 			return oauth.OIDCAuthorizationProjection{}, oauth.ErrInvalidRequest
+		}
+		if in.Request.Prompt == "select_account" && (in.Request.MaxAge != nil || in.Client.SubjectRegistration != nil || in.Reauthentication != nil) {
+			return oauth.OIDCAuthorizationProjection{}, oauth.ErrAccessDenied
 		}
 		bindings, err := in.Session.Session.Bindings()
 		if err != nil || bindings.Authentication.Proof.IssuedAt.After(s.config.Clock.Now()) {

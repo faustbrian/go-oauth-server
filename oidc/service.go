@@ -205,8 +205,8 @@ func (s *Service) ValidateAuthorization(ctx context.Context, in oauth.OIDCAuthor
 		if in.Request.Prompt != "" && in.Request.Prompt != "login" && in.Request.Prompt != "none" && in.Request.Prompt != "consent" && in.Request.Prompt != "select_account" && !combinedPrompt {
 			return oauth.OIDCAuthorizationProjection{}, oauth.ErrInvalidRequest
 		}
-		selectedImmediateFreshness := in.Request.Prompt == "select_account" && in.Request.MaxAge != nil && *in.Request.MaxAge == 0
-		if in.Request.Prompt == "select_account" && (in.Request.MaxAge != nil && !selectedImmediateFreshness || in.Reauthentication != nil && !selectedImmediateFreshness || selectedImmediateFreshness && in.Client.SubjectRegistration != nil) {
+		selectedAge := in.Request.Prompt == "select_account" && in.Request.MaxAge != nil
+		if in.Request.Prompt == "select_account" && (in.Reauthentication != nil && !selectedAge || selectedAge && in.Client.SubjectRegistration != nil) {
 			return oauth.OIDCAuthorizationProjection{}, oauth.ErrAccessDenied
 		}
 		bindings, err := in.Session.Session.Bindings()
@@ -226,7 +226,14 @@ func (s *Service) ValidateAuthorization(ctx context.Context, in oauth.OIDCAuthor
 				out.Authentication = oauth.OIDCAuthenticationFresh
 			}
 		}
-		if in.Request.MaxAge != nil && *in.Request.MaxAge > 0 {
+		// Before account choice, the session is actor A, not the selected B.
+		// Core3.1.2.1 requires B's authentication age; no A-derived deadline
+		// may issue a code or force B to reauthenticate before B is observed.
+		selectionPending := selectedAge && *in.Request.MaxAge > 0 && in.Reauthentication == nil
+		if selectionPending {
+			out.Authentication = oauth.OIDCAuthenticationFresh
+		}
+		if in.Request.MaxAge != nil && *in.Request.MaxAge > 0 && !selectionPending {
 			until := bindings.Authentication.Proof.IssuedAt.Add(time.Duration(*in.Request.MaxAge) * time.Second)
 			if !s.config.Clock.Now().Before(until) {
 				out.Authentication = oauth.OIDCAuthenticationFresh

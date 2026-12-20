@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve positive freshness deadlines through selected default-subject
+  authorization and selected-account reauthentication outcomes.
+
 - Require genuine new same-account proof for selected default-subject
   `select_account` with explicit `max_age=0`, retaining actual signed auth_time.
 

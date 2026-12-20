@@ -13,7 +13,7 @@ import (
 )
 
 func TestConfidentialClaimsUpdatePreservesOriginalClassAndCeiling(t *testing.T) {
-	for _, variant := range []string{"narrow-email", "retain-email", "narrow-profile", "unselected", "public", "pairwise", "device", "outside-ceiling", "uncomposed", "changed-result"} {
+	for _, variant := range []string{"narrow-email", "retain-email", "narrow-profile", "phone-source", "phone-target", "unselected", "public", "pairwise", "device", "outside-ceiling", "uncomposed", "changed-result"} {
 		t.Run(variant, func(t *testing.T) {
 			sessions, bearer, now, _ := coreSessionFixture(t)
 			config := coreConfig(t, now)
@@ -21,6 +21,9 @@ func TestConfidentialClaimsUpdatePreservesOriginalClassAndCeiling(t *testing.T) 
 			claim := "email"
 			if variant == "narrow-profile" {
 				claim = "profile"
+			}
+			if variant == "phone-source" || variant == "phone-target" {
+				claim = "phone"
 			}
 			client := config.Clients[0]
 			client.ID, client.Public, client.AuthenticationMethod = "managed.abcdefghijklmnopqrstuw", false, "client_secret_basic"
@@ -30,6 +33,8 @@ func TestConfidentialClaimsUpdatePreservesOriginalClassAndCeiling(t *testing.T) 
 			key, _ := identity.NewIdempotencyKey([]byte("confidential-claims-update-" + variant))
 			r := oauth.ClientUpdateRequest{Management: oauth.ClientManagementRequest{Owner: client.Owner, TenantID: "tenant", Session: bearer, CSRF: csrf, Origin: config.Issuer.String(), Network: "192.0.2.1", RequestKey: key, ClientID: client.ID, Version: client.Version}, Redirects: []string{"https://client.example/new"}, Scopes: []string{"openid"}}
 			switch variant {
+			case "phone-target":
+				r.Scopes = slices.Clone(client.Scopes)
 			case "retain-email":
 				r.Scopes = slices.Clone(client.Scopes)
 			case "unselected":

@@ -69,7 +69,7 @@ type ManagedClientPolicy struct {
 	// Creation, private reads, authorization and issuance require OIDC composition.
 	ConfidentialOIDC bool `json:",omitempty"`
 	// ConfidentialOIDCScopes optionally selects an exact ceiling containing
-	// openid and at most one of profile or email for default-subject Basic
+	// openid and at most one of profile, email or phone for default-subject Basic
 	// browser clients. It requires ConfidentialOIDC and configured OIDCScopes
 	// containing every selected scope. Nil preserves openid-only admission;
 	// native claim custody and child composition remain independently required.
@@ -202,7 +202,7 @@ func (p ManagedClientPolicy) validated(c Config) (ManagedClientPolicy, error) {
 // registrations retain Scopes; PublicOIDC and ConfidentialOIDC independently
 // select openid for their browser class. Only the explicit PublicOIDCScopes
 // ceiling additionally selects public account-claim scopes. The independent
-// ConfidentialOIDCScopes ceiling selects one confidential profile or email
+// ConfidentialOIDCScopes ceiling selects one confidential profile, email or phone
 // addition; neither ceiling selects device claims.
 // Native registries use this same admission rule on every restored projection.
 func (p ManagedClientPolicy) AllowsRegistrationScopes(public, device bool, scopes []string) bool {
@@ -236,7 +236,7 @@ func managedConfidentialClaimScopes(device bool, scopes []string) bool {
 	if device || len(scopes) != 2 || !slices.Contains(scopes, "openid") {
 		return false
 	}
-	return slices.Contains(scopes, "profile") || slices.Contains(scopes, "email")
+	return slices.Contains(scopes, "profile") || slices.Contains(scopes, "email") || slices.Contains(scopes, "phone")
 }
 
 // This finite registration profile selects scope names, not claim meanings.

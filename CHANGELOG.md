@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admit the explicitly configured confidential `openid phone` registration
+  ceiling while keeping confidential phone metadata replacement unselected.
+
 - Opt into confidential default-subject OIDC client metadata updates within
   the existing email/profile scope ceiling, retaining Basic secret custody,
   current management authorization and invalidation of prior consent/grants.

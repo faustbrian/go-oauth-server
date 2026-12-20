@@ -68,6 +68,11 @@ type ClientUpdater interface {
 // Management registration edits are forbidden; neither validation nor configured
 // owner selection authenticates a manager.
 func ValidateClientUpdateRequest(r ClientUpdateRequest, p ManagedClientPolicy, issuer Issuer) (ClientUpdateRequest, error) {
+	// Confidential phone selection is creation/read-only; a generic claims
+	// metadata-update selection must not implicitly enable this newer profile.
+	if !r.Management.Public && slices.Contains(r.Scopes, "phone") {
+		return ClientUpdateRequest{}, ErrInvalidScope
+	}
 	if r.Management.Public && !p.PublicClients {
 		return ClientUpdateRequest{}, ErrAccessDenied
 	}
@@ -139,6 +144,10 @@ func (p ManagedClientPolicy) AllowsMetadataReplacement(current Client, scopes []
 			return p.AllowsRegistration(true, current.DeviceAuthorization, current.Scopes, nil) && p.AllowsRegistration(true, current.DeviceAuthorization, scopes, nil)
 		}
 		return minimalManagedBrowserOIDC(current.DeviceAuthorization, current.Scopes) && minimalManagedBrowserOIDC(current.DeviceAuthorization, scopes) && p.AllowsRegistration(true, current.DeviceAuthorization, current.Scopes, nil)
+	}
+	// Phone has its own creation/read profile, not confidential metadata updates.
+	if slices.Contains(current.Scopes, "phone") || slices.Contains(scopes, "phone") {
+		return false
 	}
 	if !p.ConfidentialOIDCUpdates || current.AuthenticationMethod != "client_secret_basic" {
 		return false

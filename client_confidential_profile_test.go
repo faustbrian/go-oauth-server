@@ -105,10 +105,15 @@ func TestManagedConfidentialProfileRetainsExactRegistrationClass(t *testing.T) {
 	if policy.AllowsMetadataReplacement(client, []string{"openid"}) || policy.AllowsMetadataReplacement(client, client.Scopes) {
 		t.Fatal("confidential profile creation selected excluded metadata replacement")
 	}
+	policy.ConfidentialOIDCScopes = []string{"openid", "phone"}
+	client.Scopes = policy.ConfidentialOIDCScopes
+	if policy.AllowsMetadataReplacement(client, []string{"openid"}) || policy.AllowsMetadataReplacement(client, client.Scopes) {
+		t.Fatal("selecting phone creation enabled confidential phone metadata updates")
+	}
 }
 
 func TestManagedConfidentialProfileUnsupportedCeilingsFailConstruction(t *testing.T) {
-	for _, variant := range []string{"without-confidential", "without-openid", "duplicate", "combined-claims", "phone", "mixed-oauth", "outside-global"} {
+	for _, variant := range []string{"without-confidential", "without-openid", "duplicate", "combined-claims", "combined-phone-claims", "mixed-oauth", "outside-global"} {
 		t.Run(variant, func(t *testing.T) {
 			c := coreConfig(t, time.Now())
 			c.OIDCScopes, _ = oauth.NewOIDCScopeCatalog([]string{"openid", "profile", "email", "phone"})
@@ -124,8 +129,8 @@ func TestManagedConfidentialProfileUnsupportedCeilingsFailConstruction(t *testin
 				policy.ConfidentialOIDCScopes = []string{"openid", "profile", "profile"}
 			case "combined-claims":
 				policy.ConfidentialOIDCScopes = []string{"openid", "profile", "email"}
-			case "phone":
-				policy.ConfidentialOIDCScopes = []string{"openid", "phone"}
+			case "combined-phone-claims":
+				policy.ConfidentialOIDCScopes = []string{"openid", "profile", "phone"}
 			case "mixed-oauth":
 				policy.ConfidentialOIDCScopes = []string{"openid", "identity:read"}
 			case "outside-global":

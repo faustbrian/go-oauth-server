@@ -73,13 +73,18 @@ type ManagedClientPolicy struct {
 	// browser clients. It requires ConfidentialOIDC and configured OIDCScopes
 	// containing every selected scope. Nil preserves openid-only admission;
 	// native claim custody and child composition remain independently required.
-	// It selects no public claims, combined claims or metadata updates.
+	// It selects no public claims, combined claims or metadata updates by itself.
 	ConfidentialOIDCScopes []string `json:",omitempty"`
 	// ConfidentialOIDCUpdates separately selects redirect/post-logout replacement
 	// of existing Basic, default-subject, openid-only browser registrations. It
 	// requires ConfidentialOIDC, never changes secret custody or grants manager
 	// authority, and zero preserves existing policy bytes and update denial.
 	ConfidentialOIDCUpdates bool `json:",omitempty"`
+	// ConfidentialOIDCClaimsUpdates additionally selects metadata replacement
+	// within ConfidentialOIDCScopes for existing default-subject Basic browser
+	// clients. It requires ConfidentialOIDCUpdates and that creation ceiling;
+	// it never changes authentication, subject policy or secret generations.
+	ConfidentialOIDCClaimsUpdates bool `json:",omitempty"`
 	// ConfidentialPairwiseUpdates additionally selects existing single-host
 	// pairwise registrations from PairwiseRegistrations. It requires
 	// ConfidentialOIDCUpdates and never changes the original subject policy.
@@ -124,6 +129,9 @@ func (p ManagedClientPolicy) validated(c Config) (ManagedClientPolicy, error) {
 		return ManagedClientPolicy{}, ErrInvalidRequest
 	}
 	if p.ConfidentialOIDCUpdates && !p.ConfidentialOIDC {
+		return ManagedClientPolicy{}, ErrInvalidRequest
+	}
+	if p.ConfidentialOIDCClaimsUpdates && (!p.ConfidentialOIDCUpdates || len(p.ConfidentialOIDCScopes) == 0) {
 		return ManagedClientPolicy{}, ErrInvalidRequest
 	}
 	if p.ConfidentialPairwiseUpdates && (!p.ConfidentialOIDCUpdates || len(p.PairwiseRegistrations) == 0) {

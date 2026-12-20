@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into confidential default-subject OIDC client metadata updates within
+  the existing email/profile scope ceiling, retaining Basic secret custody,
+  current management authorization and invalidation of prior consent/grants.
+
 - Run CI with this repository's own `scripts/check.sh` and standard tools
   pinned in `tools/go.mod`: `go vet`, tests for every module, glippy,
   govulncheck and gitleaks. The repository no longer depends on

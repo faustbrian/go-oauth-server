@@ -322,7 +322,13 @@ replacement authentication engine.
   public/default-subject claims clients within `PublicOIDCScopes`, including
   narrowing the complete scope set while retaining `openid`. It requires
   `PublicOIDCUpdates` and that explicit existing claims ceiling; it never selects
-  confidential claims. Both omitted-zero selectors preserve old permissions and
+  confidential claims. `ManagedClientPolicy.ConfidentialOIDCClaimsUpdates`
+  separately permits default-subject Basic browser replacements within the
+  existing `ConfidentialOIDCScopes` ceiling (openid plus email or profile).
+  It requires `ConfidentialOIDCUpdates`, preserves Basic secret generations and
+  does not select pairwise, device or public-client claims. Scope changes still
+  retire old consent and grants; fresh S256/explicit consent uses the original
+  Basic credential. Omitted-zero selectors preserve old permissions and
   policy bytes. Current manager/CSRF/key/version, original recovery and fresh
   consent/S256 remain required; class/authentication/subject policy never convert.
 - `Service.DiscoveryOauth` returns OAuth-only RFC8414 metadata when explicitly

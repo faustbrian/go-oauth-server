@@ -86,6 +86,9 @@ func ValidateClientUpdateRequest(r ClientUpdateRequest, p ManagedClientPolicy, i
 	// their separate operation selection, not just a creation scope ceiling.
 	oidcUpdateSelected := p.ConfidentialOIDC && p.ConfidentialOIDCUpdates
 	allowedOIDCScopes := minimalManagedBrowserOIDC(false, r.Scopes)
+	if !r.Management.Public && p.ConfidentialOIDCClaimsUpdates {
+		allowedOIDCScopes = managedConfidentialClaimScopes(false, r.Scopes)
+	}
 	if r.Management.Public {
 		oidcUpdateSelected = p.PublicOIDC && p.PublicOIDCUpdates
 		if p.PublicOIDCClaimsUpdates {
@@ -137,7 +140,13 @@ func (p ManagedClientPolicy) AllowsMetadataReplacement(current Client, scopes []
 		}
 		return minimalManagedBrowserOIDC(current.DeviceAuthorization, current.Scopes) && minimalManagedBrowserOIDC(current.DeviceAuthorization, scopes) && p.AllowsRegistration(true, current.DeviceAuthorization, current.Scopes, nil)
 	}
-	if !p.ConfidentialOIDCUpdates || current.AuthenticationMethod != "client_secret_basic" || !minimalManagedBrowserOIDC(current.DeviceAuthorization, current.Scopes) || !minimalManagedBrowserOIDC(current.DeviceAuthorization, scopes) {
+	if !p.ConfidentialOIDCUpdates || current.AuthenticationMethod != "client_secret_basic" {
+		return false
+	}
+	if p.ConfidentialOIDCClaimsUpdates && current.SubjectRegistration == nil {
+		return p.AllowsRegistration(false, current.DeviceAuthorization, current.Scopes, nil) && p.AllowsRegistration(false, current.DeviceAuthorization, scopes, nil)
+	}
+	if !minimalManagedBrowserOIDC(current.DeviceAuthorization, current.Scopes) || !minimalManagedBrowserOIDC(current.DeviceAuthorization, scopes) {
 		return false
 	}
 	if current.SubjectRegistration != nil && !p.ConfidentialPairwiseUpdates {
@@ -159,7 +168,9 @@ func sameSubjectRegistration(a, b *OIDCSubjectRegistration) bool {
 // secret custody. Default-subject/openid-only browser registrations need their
 // explicit PublicOIDCUpdates or ConfidentialOIDCUpdates selection and composed
 // OIDC owner. Confidential pairwise and public account-claim replacements require
-// their additional operation selectors; other OIDC/static/workload variants deny.
+// their additional operation selectors. Confidential default-subject account
+// claims additionally require ConfidentialOIDCClaimsUpdates and the existing
+// ConfidentialOIDCScopes ceiling; other OIDC/static/workload variants deny.
 func (s *Service) ClientUpdate(ctx context.Context, r ClientUpdateRequest) (out ClientUpdateResult, err error) {
 	defer func() {
 		if recover() != nil {

@@ -82,7 +82,7 @@ func (call *oidcAuthorizationCall) check(out AuthorizeResult, request Authorizat
 	}
 	// OIDC Core1.0 errata2 §3.1.2.1 requires consent for this request, not
 	// cached approval. An older/custom Store cannot skip the protected interaction.
-	if initial && request.Prompt == "consent" && out.Outcome != ConsentRequired {
+	if initial && (request.Prompt == "consent" || OIDCLoginConsentPrompt(request.Prompt)) && out.Outcome != ConsentRequired {
 		return ErrUnavailable
 	}
 	if out.Outcome != FreshAuthenticationRequired && !call.until.IsZero() && !now.Before(call.until) {

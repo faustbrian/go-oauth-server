@@ -55,7 +55,8 @@ type AuthorizationRequest struct {
 	// explicitly composed OIDC extension may authorize its semantics.
 	Nonce string `json:",omitempty"`
 	// Prompt preserves absence as empty. The selected extension profile accepts
-	// exactly login, none or consent, never empty-present, duplicates or combinations.
+	// login, none, consent or the selected login/consent pair in either order.
+	// Empty-present, duplicate values and every combination with none are rejected.
 	Prompt string `json:",omitempty"`
 	// MaxAge is optional elapsed authentication age in uint32 seconds; nil is
 	// absent and a nonnil zero requires real fresh login (OIDC Core3.1.2.1).
@@ -211,7 +212,7 @@ func parseAuthorizationQuery(raw string, oidc bool) (AuthorizationRequest, error
 		r.Nonce = values.Get("nonce")
 	}
 	if hasField(values, "prompt") {
-		if values.Get("prompt") != "login" && values.Get("prompt") != "none" && values.Get("prompt") != "consent" {
+		if values.Get("prompt") != "login" && values.Get("prompt") != "none" && values.Get("prompt") != "consent" && !OIDCLoginConsentPrompt(values.Get("prompt")) {
 			return AuthorizationRequest{}, ErrInvalidRequest
 		}
 		r.Prompt = values.Get("prompt")

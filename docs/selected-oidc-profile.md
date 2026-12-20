@@ -259,8 +259,19 @@ denial creates no code/token and spends this interaction without revoking prior
 approval. Tenant/client/subject, requested scope ceiling, callback/nonce,
 pairwise binding and original exclusive deadlines stay fixed. Required effects
 commit atomically; unknown or late outcomes and recovery remain metadata-only.
-This selects no prompt lists, account selector, UI or new session/proof engine,
-and needs no additional native schema beyond the selected existing profiles.
+This selects no account selector, UI or new session/proof engine, and needs no
+additional native schema beyond the selected existing profiles.
+
+The selected `prompt=login consent` set (or `consent login`) requires both
+genuine fresh same-account password authentication and protected explicit
+approval. Original prompt bytes/order, state, PKCE, client, subject, scope and
+continuation deadline are retained. The existing fresh-authentication result
+does not authorize consent: only `Continue` with the newly admitted session,
+matching synchronizer and explicit approval can issue one code. Old
+authentication, foreign authority, denial and replay disclose no credentials;
+existing reusable consent cannot replace this interaction. `none` remains
+exclusive, and duplicates, unknown values and `select_account` remain rejected.
+No maximum-age option is inferred or changed by this syntax selection.
 
 Select matching core/child/native versions for this optional profile. An older
 adapter cannot silently drop login or explicit-zero/positive-age intent: known
@@ -465,8 +476,8 @@ missing/expired/revoked/insufficient/stale-client approval returns
 redirect with original state/issuer. Invalid redirects remain local; unknown or
 late commands preserve their durability metadata without code/continuation or
 redirect. Required-effect failure rolls back; original pre/post-COMMIT recovery
-never redelivers code or renews consent. Other prompt values and all combinations
-remain unselected. Managed client mutations are not OIDC registration support; their
+never redelivers code or renews consent. Other prompt values and combinations
+except the selected login/consent pair remain unselected. Managed client mutations are not OIDC registration support; their
 ordinary-grant controls do not prove an OIDC-management variant.
 
 ## Native RP-initiated logout

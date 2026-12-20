@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the selected combined OIDC login/consent prompt set through the
+  original authorization and reject adapters that omit either requirement.
+
 - Add a restrictive expected issuance binding to device execution for a single
   known noncommitted code-collision retry. It grants no authorization or
   permission to recover an unknown or committed result.

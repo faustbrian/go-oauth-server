@@ -38,7 +38,7 @@ func selectedAgeZero(request oauth.AuthorizationRequest) bool {
 }
 
 func (s *Store) admitsSelectedAge(request oauth.AuthorizationRequest) bool {
-	return request.MaxAge == nil || s.selectedImmediateFreshness && selectedAgeZero(request)
+	return request.MaxAge == nil || s.selectedImmediateFreshness && selectedAgeZero(request) || s.selectedMaximumAge && selectedPositiveAge(request)
 }
 
 type selectedFreshCustody struct {
@@ -47,11 +47,18 @@ type selectedFreshCustody struct {
 }
 
 func (s *Store) selectedAuthenticationPolicy(ctx context.Context, c oauth.ContinuationCommand, target artifactRecord, client oauth.Client) (*authenticationSelection, error) {
-	if !selectedAgeZero(target.Payload.Request) {
+	if target.Payload.Request.MaxAge == nil {
 		if c.Request.AccountSelection.Reauthentication != nil || c.ReauthenticatedSelection.Authenticated {
 			return nil, oauth.ErrAccessDenied
 		}
 		return s.authenticationPolicy(ctx, c.OIDC, client, target.Payload.Request, c.SelectedSession, nil)
+	}
+	if selectedPositiveAge(target.Payload.Request) && c.Request.AccountSelection.Reauthentication == nil {
+		policy, err := s.authenticationPolicy(ctx, c.OIDC, client, target.Payload.Request, c.SelectedSession, &oauth.OIDCReauthenticationInput{OriginalSession: c.SelectedSession.Session, RequestedAt: target.Grant.CreatedAt})
+		if err == nil && policy != nil && policy.Requirement == oauth.OIDCAuthenticationFresh {
+			return nil, oauth.ErrLoginRequired
+		}
+		return policy, err
 	}
 	fresh := c.Request.AccountSelection.Reauthentication
 	if fresh == nil {
@@ -95,10 +102,7 @@ func (p *phase) captureSelectedReauthentication(c oauth.ContinuationCommand) err
 }
 
 func (p *phase) requireSelectedReauthentication(ctx context.Context, w kernel.Work) error {
-	if !selectedAgeZero(p.input.Request) {
-		if p.input.SelectedPreviousSource != nil || p.selectedFresh != nil {
-			return identity.ForbiddenError{}
-		}
+	if !selectedAgeZero(p.input.Request) && p.input.SelectedPreviousSource == nil && p.selectedFresh == nil {
 		return nil
 	}
 	fresh := p.selectedFresh

@@ -14,7 +14,7 @@ require (
 	github.com/faustbrian/go-clock v1.2.1
 	github.com/faustbrian/go-http-client/v2 v2.1.0
 	github.com/faustbrian/go-identifier/v2 v2.1.0
-	github.com/faustbrian/go-identity v0.0.0-20261220090202-0a0f0fac99f2
+	github.com/faustbrian/go-identity v0.0.0-20261220104252-7c818e63d73d
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a
 	github.com/faustbrian/go-identity/apikey/postgres v0.0.0-20261212184244-4e40ac14fab2
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261214020623-6dd2a7cfe758
@@ -30,7 +30,7 @@ require (
 	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
 	github.com/faustbrian/go-identity/password/postgres v0.0.0-20261130100526-40c4f1038ccf
 	github.com/faustbrian/go-identity/phone v0.0.0-20261130094019-481305d3078f
-	github.com/faustbrian/go-identity/postgres v0.0.0-20261220090704-0872cf0cb36a
+	github.com/faustbrian/go-identity/postgres v0.0.0-20261220111102-a00beb6cfd43
 	github.com/faustbrian/go-identity/reference v0.0.0-20261202060518-ef70d62eb98f
 	github.com/faustbrian/go-identity/risk v0.0.0-20261215212901-fbc3670f3126
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261129232516-f70d32512680
@@ -38,9 +38,9 @@ require (
 	github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261220090830-6af7f2cafa32
 	github.com/faustbrian/go-migrations/v3 v3.2.2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261220100522-f080494f443e
+	github.com/faustbrian/go-oauth-server v0.0.0-20261220111143-7c5758add5ca
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261220073952-213e7af88969
-	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220101240-0d5228136807
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261220111247-6abd18a437be
 	github.com/faustbrian/go-organization v0.0.0-20261202083413-04c3c75c2bf0
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261213024008-63f79ab7be5e
 	github.com/faustbrian/go-password/v2 v2.1.0

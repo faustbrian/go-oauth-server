@@ -342,7 +342,7 @@ func (p *phase) execute(ctx context.Context) (result identity.CommandResult, exe
 	handoff := false
 	if err != nil {
 		var reauthentication kernel.OAuthReauthenticationRequiredError
-		if !errors.As(err, &reauthentication) || admission.Record.Outcome != identity.CommitOutcomeNotCommitted || p.input.Transition != approveInteraction || p.input.PreviousSource == nil || p.input.Authentication == nil || p.input.Authentication.Requirement != oauth.OIDCAuthenticationCurrent {
+		if !errors.As(err, &reauthentication) || admission.Record.Outcome != identity.CommitOutcomeNotCommitted || p.input.Transition != approveInteraction || !p.continuationReauthenticationSource() || p.input.Authentication == nil || p.input.Authentication.Requirement != oauth.OIDCAuthenticationCurrent {
 			return identity.CommandResult{Binding: p.input.Binding, Outcome: admission.Record.Outcome}, err
 		}
 		// Only an actual classified terminal predecessor selects a candidate.

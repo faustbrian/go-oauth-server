@@ -29,7 +29,7 @@ func (p *phase) OAuthContinuationHandoff(command identity.Command) (identity.Com
 	if previous == "" {
 		return "", false, nil
 	}
-	if p.input.Transition != approveInteraction || p.input.Binding.OperationID != "identity.oauth-server.continue" || previous == p.input.Binding.CommandID || p.input.PreviousSource == nil || p.input.Authentication == nil || p.input.Authentication.Requirement != oauth.OIDCAuthenticationCurrent || !authenticationRequested(p.input.Request) {
+	if p.input.Transition != approveInteraction || p.input.Binding.OperationID != "identity.oauth-server.continue" || previous == p.input.Binding.CommandID || !p.continuationReauthenticationSource() || p.input.Authentication == nil || p.input.Authentication.Requirement != oauth.OIDCAuthenticationCurrent || !authenticationRequested(p.input.Request) {
 		return "", false, identity.ForbiddenError{}
 	}
 	if _, err := identity.ParseCommandID(string(previous)); err != nil {

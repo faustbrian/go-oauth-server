@@ -497,7 +497,7 @@ func (s *Store) Continue(ctx context.Context, c oauth.ContinuationCommand) (oaut
 		p.input.Binding.ActorID = identity.ActorID(originalUser)
 		p.input.Binding.SchemaID = identity.OAuthAccountSelectionContinuationOperation().SchemaID
 		p.input.Intent = s.intent("continue-selection", c.Request.Continuation, c.Request.AccountSelection.TargetSessionID, strings.Join(selected, " "), c.Request.Network)
-		if selectedAgeZero(target.Payload.Request) {
+		if c.Request.AccountSelection.Reauthentication != nil {
 			if err := p.captureSelectedReauthentication(c); err != nil {
 				return oauth.AuthorizeResult{}, err
 			}
@@ -790,6 +790,10 @@ func (s *Store) targetPhase(target artifactRecord, client oauth.Client, t transi
 func (p *phase) bind(id identity.CommandID, operation, record string) {
 	g := p.input.Grant
 	p.input.Binding = identity.CommandBinding{CommandID: id, TenantID: g.Tenant, UserID: g.User, ActorID: identity.ActorID(g.User), ActorKind: authorization.SubjectUser, OperationID: operation, SchemaID: operation + ".public-password-v1", SchemaVersion: 1, PolicyID: p.store.config.PolicyID, PolicyVersion: p.store.config.Coordinator.AdmissionPolicy.PolicyVersion, RecordID: record, CorrelationID: string(id)}
+	if operation == "identity.oauth-server.continue" && p.input.SelectedOriginalUser != "" {
+		p.input.Binding.ActorID = identity.ActorID(p.input.SelectedOriginalUser)
+		p.input.Binding.SchemaID = identity.OAuthAccountSelectionContinuationOperation().SchemaID
+	}
 	if operation == "identity.oauth-server.end-session" {
 		p.input.Binding.SchemaID = endSessionOperation().SchemaID
 	}

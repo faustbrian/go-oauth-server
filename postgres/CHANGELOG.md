@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Support the selected default-subject positive-age account-selection profile
+  while retaining the original freshness deadline and durable outcomes.
+
 - Opt into default-subject account selection with immediate reauthentication:
   retain original actor A, actual enrolled B selection and independent new B
   session/CSRF fences in the original OAuth Work, with metadata-only recovery.

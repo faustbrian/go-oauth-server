@@ -144,6 +144,7 @@ type Store struct {
 	accountSelection           *sessionpg.AccountSetExecutor
 	pairwiseAccountSelection   bool
 	selectedImmediateFreshness bool
+	selectedMaximumAge         bool
 }
 
 var _ oauth.Store = (*Store)(nil)

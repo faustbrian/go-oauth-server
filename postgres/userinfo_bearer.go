@@ -27,6 +27,7 @@ const (
 	bearerUserInfoPublic
 	bearerUserInfoPublicEmail
 	bearerUserInfoPublicName
+	bearerUserInfoPhone
 )
 
 // NewBearerUserInfoStore explicitly selects bearer-only UserInfo for managed
@@ -130,7 +131,7 @@ func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provide
 		if len(managed.PairwiseRegistrations) == 0 {
 			return nil, oauth.ErrInvalidRequest
 		}
-	case bearerUserInfoEmail, bearerUserInfoName:
+	case bearerUserInfoEmail, bearerUserInfoName, bearerUserInfoPhone:
 		if !profile.matchesClaimScopes(protocol.OIDCScopes.Scopes()) || !profile.matchesClaimScopes(managed.ConfidentialOIDCScopes) || len(managed.PairwiseRegistrations) != 0 {
 			return nil, oauth.ErrInvalidRequest
 		}
@@ -185,6 +186,8 @@ func (p bearerUserInfoProfile) matchesClaimScopes(scopes []string) bool {
 		return slices.Equal(scopes, []string{"email", "openid"})
 	case bearerUserInfoName, bearerUserInfoPublicName:
 		return slices.Equal(scopes, []string{"openid", "profile"})
+	case bearerUserInfoPhone:
+		return slices.Equal(scopes, []string{"openid", "phone"})
 	default:
 		return false
 	}

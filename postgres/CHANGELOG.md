@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into managed confidential `openid phone` bearer UserInfo through
+  `NewPhoneBearerUserInfoStore`, retaining native verified-phone custody,
+  subject-only narrowed grants and existing revocation fences.
+
 - Check RFC 7591 initial-token startup readiness through the existing exact
   owner, audience, version and expiry reader without provisioning or consuming
   custody. An already-consumed, unexpired configured token remains provisioned

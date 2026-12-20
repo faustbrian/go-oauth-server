@@ -231,10 +231,11 @@ func NewService(config Config, dependencies Dependencies) (*Service, error) {
 // request. Tenant selects lookup scope, never a user/actor override. Network is
 // trusted transport attribution for native risk, not an authorization assertion.
 type AuthorizeRequest struct {
-	TenantID identity.TenantID
-	Session  auth.BearerCredential
-	Request  AuthorizationRequest
-	Network  string
+	TenantID         identity.TenantID
+	Session          auth.BearerCredential
+	Request          AuthorizationRequest
+	Network          string
+	AccountSelection *AccountSelectionBrowser
 }
 
 // ContinueRequest consumes one original browser-bound interaction. The selected
@@ -248,6 +249,7 @@ type ContinueRequest struct {
 	ClientID, Continuation, Origin, Network string
 	Approve                                 bool
 	Scopes                                  []string
+	AccountSelection                        *AccountSelectionRequest
 }
 
 // AuthorizeOutcome distinguishes interaction, known redirect and metadata-only
@@ -268,6 +270,9 @@ const (
 	// AuthorizationProtocolError carries only a closed standard condition and
 	// an exact previously validated redirect; no interaction or fresh material.
 	AuthorizationProtocolError
+	// AccountSelectionRequired retains the original one-use pending command.
+	// It is not consent, reauthentication or authorization of another account.
+	AccountSelectionRequired
 )
 
 // AuthorizationError is the selected closed no-interaction OIDC error set.
@@ -337,11 +342,12 @@ func (r AuthorizeResult) Location() (string, error) {
 // observation to persistence. Browser remains borrowed secret custody, not a
 // caller-selected identity; adapters must repeat current native owner checks.
 type AuthorizationCommand struct {
-	Request AuthorizationRequest
-	Client  Client
-	Session session.GetResult
-	Browser auth.BearerCredential
-	Network string
+	Request          AuthorizationRequest
+	Client           Client
+	Session          session.GetResult
+	Browser          auth.BearerCredential
+	Network          string
+	AccountSelection *AccountSelectionBrowser
 	// SubjectCandidate is never a resolved identity. The native owner must
 	// resolve it in the existing authenticated transaction before signing.
 	SubjectCandidate *OIDCSubjectCandidate
@@ -358,9 +364,10 @@ type AuthorizationCommand struct {
 // same-user session. The adapter authenticates/fences the original interaction,
 // both applicable sources and synchronizer; identifiers alone confer no authority.
 type ContinuationCommand struct {
-	Request ContinueRequest
-	Client  Client
-	Session session.GetResult
+	Request         ContinueRequest
+	Client          Client
+	Session         session.GetResult
+	SelectedSession session.GetResult
 	// OIDC has AuthorizationCommand.OIDC's synchronous borrowed lifetime.
 	// Selected success requires evaluation against the original stored request
 	// and applicable original/new session context before protected Work.
@@ -463,7 +470,7 @@ func (s *Service) client(id string) (Client, error) {
 func (s *Service) validateAuthorization(ctx context.Context, r AuthorizationRequest) (AuthorizationRequest, Client, error) {
 	r = r.snapshot()
 	c, err := s.currentClient(ctx, r.ClientID)
-	if err != nil || !slices.Contains(c.Redirects, r.RedirectURI) || !opaque32(r.CodeChallenge) || r.Resource != c.Resource || !optionalVisible(r.State, 1024) || !optionalVisible(r.Nonce, 256) || r.Prompt != "" && r.Prompt != "login" && r.Prompt != "none" && r.Prompt != "consent" && !OIDCLoginConsentPrompt(r.Prompt) {
+	if err != nil || !slices.Contains(c.Redirects, r.RedirectURI) || !opaque32(r.CodeChallenge) || r.Resource != c.Resource || !optionalVisible(r.State, 1024) || !optionalVisible(r.Nonce, 256) || r.Prompt != "" && r.Prompt != "login" && r.Prompt != "none" && r.Prompt != "consent" && r.Prompt != "select_account" && !OIDCLoginConsentPrompt(r.Prompt) {
 		return AuthorizationRequest{}, Client{}, ErrInvalidRequest
 	}
 	scopes, err := validatedScopes(r.Scopes)
@@ -532,6 +539,9 @@ func (s *Service) Authorize(ctx context.Context, request AuthorizeRequest) (out 
 	if err != nil || !visible(request.Network, 128) {
 		return out, ErrInvalidRequest
 	}
+	if (input.Prompt == "select_account") != (request.AccountSelection != nil) || input.Prompt == "select_account" && (input.MaxAge != nil || client.SubjectRegistration != nil) {
+		return out, ErrAccessDenied
+	}
 	if s.config.ManagedClients != nil && strings.HasPrefix(client.ID, ManagedClientPrefix) && request.TenantID != s.config.ManagedClients.TenantID {
 		return out, ErrAccessDenied
 	}
@@ -565,7 +575,7 @@ func (s *Service) Authorize(ctx context.Context, request AuthorizeRequest) (out 
 			subjectCandidate = &owned
 		}
 	}
-	out, err = s.deps.Store.Authorize(ctx, AuthorizationCommand{Request: input.snapshot(), Client: client.snapshot(), Session: source, Browser: request.Session, Network: request.Network, SubjectCandidate: subjectCandidate, OIDC: oidcAuthorization})
+	out, err = s.deps.Store.Authorize(ctx, AuthorizationCommand{Request: input.snapshot(), Client: client.snapshot(), Session: source, Browser: request.Session, Network: request.Network, SubjectCandidate: subjectCandidate, OIDC: oidcAuthorization, AccountSelection: request.AccountSelection})
 	if err != nil || ctx.Err() != nil {
 		if ctx.Err() == nil && input.Prompt == "none" && out.Outcome == 0 && out.CommandID == "" && (errors.Is(err, ErrLoginRequired) || errors.Is(err, ErrConsentRequired)) {
 			return s.silentError(input, err)
@@ -616,6 +626,15 @@ func (s *Service) Continue(ctx context.Context, request ContinueRequest) (out Au
 		return out, ErrAccessDenied
 	}
 	command := ContinuationCommand{Request: request, Client: client.snapshot(), Session: source}
+	if choice := request.AccountSelection; choice != nil {
+		if !request.Approve || choice.TargetSessionID == "" || choice.TargetCSRF == (session.CSRFToken{}) {
+			return out, ErrAccessDenied
+		}
+		command.SelectedSession, err = s.source(ctx, request.TenantID, choice.TargetSession)
+		if err != nil || !command.SelectedSession.Authenticated {
+			return out, ErrAccessDenied
+		}
+	}
 	var authentication oidcAuthorizationCall
 	if !nilDependency(s.deps.OIDC) {
 		command.OIDC = authentication.wrap(s.deps.OIDC.ValidateAuthorization)
@@ -638,7 +657,10 @@ func (s *Service) authorizeResult(out AuthorizeResult, input AuthorizationReques
 	now := s.config.Clock.Now()
 	var ttl time.Duration
 	switch out.Outcome {
-	case ConsentRequired, FreshAuthenticationRequired:
+	case ConsentRequired, FreshAuthenticationRequired, AccountSelectionRequired:
+		if out.Outcome == AccountSelectionRequired && (!initial || input.Prompt != "select_account") {
+			return AuthorizeResult{}, ErrUnavailable
+		}
 		if out.Continuation.state == nil || out.Code.state != nil {
 			return AuthorizeResult{}, ErrUnavailable
 		}

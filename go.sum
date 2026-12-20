@@ -20,6 +20,8 @@ github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a h1:0
 github.com/faustbrian/go-identity/apikey v0.0.0-20261130022610-bd61ce6a057a/go.mod h1:D9PJXqfFnfKLsZAKppKtg1HU5YtafHodJBXazGq5bXY=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2 h1:DCU+mh/FgcFd/lxqi97mK9PR+JI3jE23W1qIFcnPtFk=
 github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
+github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c h1:N4nranDHrDEM4pDxwYyde8/+1+gwj9wxXdwZsmvGUEQ=
+github.com/faustbrian/go-identity/session v0.0.0-20261220073837-51a21f851e5c/go.mod h1:apLRTgaEWBS0mxBdCpAHgmz57xcRBrafE3Q8F+IDT7M=
 github.com/faustbrian/go-jsonrpc v1.1.1 h1:vxUzoj5o2CvlXtQDRKbyb8aP9FXvE+j937jEWMARORc=
 github.com/faustbrian/go-jsonrpc v1.1.1/go.mod h1:thOSBE3KGGNbPHY/OcreIcDPwusQ273v61n6TlmJdxE=
 github.com/faustbrian/go-password/v2 v2.1.0 h1:wN8mjojmw9A3Z3GerLJRTRBUKqXzJDTF/CtgxxEeWug=

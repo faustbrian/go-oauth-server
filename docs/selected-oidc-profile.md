@@ -215,9 +215,10 @@ identity owner's prerequisite, not a migration this extension installs.
 [OIDC Core 1.0 errata2 section3.1.2.1](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest)
 defines `prompt=login` and elapsed authentication age: `max_age=0` is equivalent
 to requesting login, and `auth_time` is required with maximum age. This profile
-selects exact `login`, `consent` and the optional silent `none` profile below;
-`select_account`, empty/duplicate values and combinations deny rather than being
-ignored. `AuthorizationRequest.MaxAge` is optional uint32
+selects exact `login`, `consent` and the optional silent `none` profile below.
+The separate [bounded account-selection profile](selected-oidc-account-selection.md)
+selects standalone `select_account`; empty/duplicate values and unselected
+combinations deny rather than being ignored. `AuthorizationRequest.MaxAge` is optional uint32
 seconds: nil preserves absence, a non-nil zero explicitly requires fresh login.
 Request snapshots and encrypted preparation preserve that distinction.
 
@@ -270,7 +271,7 @@ does not authorize consent: only `Continue` with the newly admitted session,
 matching synchronizer and explicit approval can issue one code. Old
 authentication, foreign authority, denial and replay disclose no credentials;
 existing reusable consent cannot replace this interaction. `none` remains
-exclusive, and duplicates, unknown values and `select_account` remain rejected.
+exclusive, and duplicates, unknown values and selection combinations remain rejected.
 No maximum-age option is inferred or changed by this syntax selection.
 
 Select matching core/child/native versions for this optional profile. An older

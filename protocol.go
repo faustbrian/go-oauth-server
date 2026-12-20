@@ -212,7 +212,7 @@ func parseAuthorizationQuery(raw string, oidc bool) (AuthorizationRequest, error
 		r.Nonce = values.Get("nonce")
 	}
 	if hasField(values, "prompt") {
-		if values.Get("prompt") != "login" && values.Get("prompt") != "none" && values.Get("prompt") != "consent" && !OIDCLoginConsentPrompt(values.Get("prompt")) {
+		if values.Get("prompt") != "login" && values.Get("prompt") != "none" && values.Get("prompt") != "consent" && values.Get("prompt") != "select_account" && !OIDCLoginConsentPrompt(values.Get("prompt")) {
 			return AuthorizationRequest{}, ErrInvalidRequest
 		}
 		r.Prompt = values.Get("prompt")

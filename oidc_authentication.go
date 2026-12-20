@@ -68,6 +68,9 @@ func (call *oidcAuthorizationCall) check(out AuthorizeResult, request Authorizat
 	if !call.seen || call.invalid || !sameAuthorizationRequest(call.request, request) || !sameAuthorizationRequest(request, out.Request) {
 		return ErrUnavailable // An unaware adapter cannot acknowledge this profile.
 	}
+	if initial && request.Prompt == "select_account" && out.Outcome != AccountSelectionRequired {
+		return ErrUnavailable
+	}
 	if call.mode == OIDCAuthenticationFresh {
 		if initial && out.Outcome == FreshAuthenticationRequired {
 			return nil

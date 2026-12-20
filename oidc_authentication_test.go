@@ -21,6 +21,7 @@ func TestOIDCAuthenticationWirePresenceAndSelectedGrammar(t *testing.T) {
 		{"&prompt=login", "login", nil},
 		{"&prompt=none", "none", nil},
 		{"&prompt=consent", "consent", nil},
+		{"&prompt=select_account", "select_account", nil},
 		{"&prompt=login+consent", "login consent", nil},
 		{"&prompt=consent+login", "consent login", nil},
 		{"&max_age=0", "", uint32Pointer(0)},
@@ -32,7 +33,7 @@ func TestOIDCAuthenticationWirePresenceAndSelectedGrammar(t *testing.T) {
 			t.Fatal("OIDC authentication presence/value was lost", err)
 		}
 	}
-	for _, suffix := range []string{"&prompt=", "&prompt=select_account", "&prompt=consent+none", "&prompt=consent+consent", "&prompt=login+none", "&prompt=none+none", "&prompt=login+login", "&prompt=LOGIN", "&prompt=CONSENT", "&prompt=login&prompt=login", "&prompt=consent&prompt=consent", "&max_age=", "&max_age=-1", "&max_age=1.5", "&max_age=%2B1", "&max_age=4294967296", "&max_age=0&max_age=1"} {
+	for _, suffix := range []string{"&prompt=", "&prompt=select_account+select_account", "&prompt=select_account+none", "&prompt=consent+none", "&prompt=consent+consent", "&prompt=login+none", "&prompt=none+none", "&prompt=login+login", "&prompt=LOGIN", "&prompt=CONSENT", "&prompt=login&prompt=login", "&prompt=consent&prompt=consent", "&max_age=", "&max_age=-1", "&max_age=1.5", "&max_age=%2B1", "&max_age=4294967296", "&max_age=0&max_age=1"} {
 		if _, err := oauth.ParseAuthorizationQueryWithOIDC(base + suffix); !errors.Is(err, oauth.ErrInvalidRequest) {
 			t.Fatal("unselected/malformed authentication request admitted", err)
 		}
@@ -72,12 +73,12 @@ func uint32Pointer(value uint32) *uint32 { return &value }
 
 func FuzzOIDCAuthenticationQuery(f *testing.F) {
 	base := "response_type=code&client_id=public-client&redirect_uri=https%3A%2F%2Fclient.example%2Fcb&scope=openid&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&resource=https%3A%2F%2Fresource.example"
-	for _, suffix := range []string{"", "&prompt=login", "&prompt=consent", "&prompt=login+consent", "&prompt=consent+login", "&prompt=consent+none", "&max_age=0", "&max_age=4294967295", "&max_age=4294967296", "&prompt=none", "&max_age=0&max_age=1", "&max_age=%00"} {
+	for _, suffix := range []string{"", "&prompt=login", "&prompt=consent", "&prompt=select_account", "&prompt=login+consent", "&prompt=consent+login", "&prompt=consent+none", "&max_age=0", "&max_age=4294967295", "&max_age=4294967296", "&prompt=none", "&max_age=0&max_age=1", "&max_age=%00"} {
 		f.Add(base + suffix)
 	}
 	f.Fuzz(func(t *testing.T, query string) {
 		request, err := oauth.ParseAuthorizationQueryWithOIDC(query)
-		if err == nil && request.Prompt != "" && request.Prompt != "login" && request.Prompt != "none" && request.Prompt != "consent" && request.Prompt != "login consent" && request.Prompt != "consent login" {
+		if err == nil && request.Prompt != "" && request.Prompt != "login" && request.Prompt != "none" && request.Prompt != "consent" && request.Prompt != "select_account" && request.Prompt != "login consent" && request.Prompt != "consent login" {
 			t.Fatal("unselected prompt admitted")
 		}
 	})

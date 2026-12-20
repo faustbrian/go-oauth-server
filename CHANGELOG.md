@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit standalone OIDC account selection from the original pending
+  authorization. Require genuine native browser selection; unsupported prompt
+  combinations, maximum age and pairwise selection remain closed.
+
 - Preserve the selected combined OIDC login/consent prompt set through the
   original authorization and reject adapters that omit either requirement.
 

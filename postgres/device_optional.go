@@ -185,6 +185,12 @@ func (b *DeviceBridge) inspectCurrent(ctx context.Context, r DeviceIssuanceEnvel
 			return oauth.ErrAccessDenied
 		}
 		g := grantRecord{Tenant: r.Tenant, User: r.Subject.User, Source: r.Subject.Source}
+		if r.Subject.Consent != nil {
+			g.ClientID, g.ClientVersion, g.ClientFingerprint, g.Scopes = r.ClientID, r.Details.ClientVersion, r.Details.ClientFingerprint, r.Details.Scopes
+			if err := b.store.inspectDeviceConsent(ctx, g, *r.Subject.Consent, false); err != nil {
+				return err
+			}
+		}
 		_, err = b.store.introspectionAuthority(ctx, g, now)
 		return publicError(ctx, err, oauth.ErrAccessDenied)
 	}
@@ -195,6 +201,11 @@ func (b *DeviceBridge) inspectCurrent(ctx context.Context, r DeviceIssuanceEnvel
 	}
 	if _, err := b.store.introspectionAuthority(ctx, g, now); err != nil {
 		return publicError(ctx, err, oauth.ErrAccessDenied)
+	}
+	if r.Subject != nil && r.Subject.Consent != nil {
+		if err := b.store.inspectDeviceConsent(ctx, g, *r.Subject.Consent, true); err != nil {
+			return err
+		}
 	}
 	valid, err := b.store.consentLookupState(ctx, &g)
 	if err != nil || !valid {

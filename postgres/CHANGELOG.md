@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind opt-in pending device issuance to exact existing native consent and the
+  genuine session subject. Recheck its original epoch under the existing Work;
+  withdrawal cannot fall back to unbound issuance or replacement consent.
+
 - Opt into managed confidential `openid phone` bearer UserInfo through
   `NewPhoneBearerUserInfoStore`, retaining native verified-phone custody,
   subject-only narrowed grants and existing revocation fences.

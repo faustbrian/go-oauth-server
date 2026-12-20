@@ -25,12 +25,22 @@ type DeviceMutation struct {
 	Condition     oauth.DeviceCondition
 }
 
-// DeviceIssuanceSubject is original password-session provenance, not a grant
-// or consent. Source contains only the session owner's sealed original fields,
-// never a browser bearer or CSRF token. It is immutable for the request lifetime.
+// DeviceIssuanceSubject is original password-session provenance, not a grant.
+// Source contains only the session owner's sealed original fields, never a
+// browser bearer or CSRF token. Optional Consent is selected by the native owner,
+// not the device. All fields are immutable for the request lifetime.
 type DeviceIssuanceSubject struct {
-	User   identity.UserID
-	Source []identity.FeatureField
+	User    identity.UserID
+	Source  []identity.FeatureField
+	Consent *DeviceIssuanceConsent `json:",omitempty"`
+}
+
+// DeviceIssuanceConsent records the native-selected consent identity and exact
+// original epoch. It grants no authority by itself; every use checks the actual
+// current consent under its original subject, tenant, client and scope binding.
+type DeviceIssuanceConsent struct {
+	ID                  string
+	Version, Generation uint64
 }
 
 func (DeviceIssuanceSubject) Format(f fmt.State, _ rune) {

@@ -105,7 +105,7 @@ func (d *Store) ExecuteDevice(ctx context.Context, e oauth.DeviceExecution) (out
 		return out, oauth.ErrInvalidRequest
 	}
 	if e.Action == oauth.DeviceIssue {
-		return d.issue(ctx, e, nil)
+		return d.issue(ctx, e, nil, nil)
 	}
 	if e.Action == oauth.DeviceApprove || e.Action == oauth.DeviceDeny {
 		return d.decide(ctx, e)
@@ -134,7 +134,7 @@ func (d *Store) ExecuteDeviceForSession(ctx context.Context, e oauth.DeviceExecu
 	if err != nil {
 		return out, err
 	}
-	out, err = d.issue(ctx, e, &postgres.DeviceReview{Projection: source, Observed: observed})
+	out, err = d.issue(ctx, e, &postgres.DeviceReview{Projection: source, Observed: observed}, d.core.ExecuteIssuance)
 	if err != nil {
 		return out, err
 	}
@@ -144,7 +144,7 @@ func (d *Store) ExecuteDeviceForSession(ctx context.Context, e oauth.DeviceExecu
 	return out, nil
 }
 
-func (d *Store) issue(ctx context.Context, e oauth.DeviceExecution, source *postgres.DeviceReview) (oauth.DeviceResult, error) {
+func (d *Store) issue(ctx context.Context, e oauth.DeviceExecution, source *postgres.DeviceReview, execute func(context.Context, postgres.DeviceIssuanceInvocation) (oauth.DeviceResult, error)) (oauth.DeviceResult, error) {
 	if e.DeviceCode != "" || e.UserCode != "" || e.Session.Request.Session.Token() != "" || e.GeneratedUserCode == "" {
 		return oauth.DeviceResult{}, oauth.ErrInvalidRequest
 	}
@@ -199,7 +199,7 @@ func (d *Store) issue(ctx context.Context, e oauth.DeviceExecution, source *post
 	if err != nil {
 		return oauth.DeviceResult{}, oauth.ErrAccessDenied
 	}
-	return d.core.ExecuteIssuance(ctx, postgres.DeviceIssuanceInvocation{Invocation: invocation, Subject: &postgres.DeviceIssuanceSubject{User: bindings.UserID, Source: fields}, Session: source})
+	return execute(ctx, postgres.DeviceIssuanceInvocation{Invocation: invocation, Subject: &postgres.DeviceIssuanceSubject{User: bindings.UserID, Source: fields}, Session: source})
 }
 
 func (d *Store) execute(ctx context.Context, in postgres.DeviceInvocation, subject *postgres.DeviceIssuanceSubject) (oauth.DeviceResult, error) {

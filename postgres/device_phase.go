@@ -213,6 +213,9 @@ func (p *phase) checkDevice(ctx context.Context, w kernel.Work, final bool) erro
 			}
 		}
 	}
+	if err := p.checkDeviceConsent(ctx, w, final); err != nil {
+		return err
+	}
 	if m.Action == oauth.DeviceIssue && (now.Before(r.CreatedAt) || !now.Before(r.ExpiresAt)) {
 		return identity.ForbiddenError{}
 	}

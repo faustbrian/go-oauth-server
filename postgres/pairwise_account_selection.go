@@ -53,12 +53,12 @@ func (p *phase) selectedPairwiseBinding() bool {
 }
 
 func (s *Store) unboundPairwiseSelectionArtifact(a artifactRecord) bool {
-	return s.pairwiseAccountSelection && a.Kind == oauth.TokenContinuation && a.Payload.Request.Prompt == "select_account" && a.Payload.AccountSelection != "" && a.Payload.Request.MaxAge == nil && (a.Grant.Version == 1 || s.declinedPairwiseSelection(a))
+	return s.pairwiseAccountSelection && a.Kind == oauth.TokenContinuation && a.Payload.Request.Prompt == "select_account" && a.Payload.AccountSelection != "" && s.admitsSelectedAge(a.Payload.Request) && (a.Grant.Version == 1 || s.declinedPairwiseSelection(a))
 }
 
 func (s *Store) declinedPairwiseSelection(a artifactRecord) bool {
 	// This is routing for authenticated preparation recovery only. Native
 	// decline consumes the continuation and revokes v1 without binding anyone;
 	// approval has an active v2 grant and must always load its actual mapping.
-	return s.pairwiseAccountSelection && a.Kind == oauth.TokenContinuation && a.Payload.Request.Prompt == "select_account" && a.Payload.AccountSelection != "" && a.Payload.Request.MaxAge == nil && a.State == "consumed" && a.GrantState == "revoked" && a.Grant.Version == 2
+	return s.pairwiseAccountSelection && a.Kind == oauth.TokenContinuation && a.Payload.Request.Prompt == "select_account" && a.Payload.AccountSelection != "" && s.admitsSelectedAge(a.Payload.Request) && a.State == "consumed" && a.GrantState == "revoked" && a.Grant.Version == 2
 }

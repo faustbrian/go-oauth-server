@@ -1058,6 +1058,13 @@ appended at a fresh version. Native `InstallSubjectKey` authenticates/stages
 encrypted HMAC custody; `ActivateSubjectKey` selects new writers. Authenticated
 Authorize Work atomically resolves the stable sector binding before any ID-token
 preparation. Original grants keep that binding through code/refresh/UserInfo.
+For genuine account choice plus explicit immediate reauthentication, select
+`NewPairwiseFreshAccountSelectionStore` or its
+`NewPairwiseFreshAccountSelectionBearerUserInfoStore` composition. The existing
+freshness owner requires actual new same-account B2 under original A custody;
+late pairwise binding retains the selected B sector mapping and original
+continuation deadline. Positive selected pairwise age remains closed. See the
+[bounded profile](../docs/selected-oidc-pairwise-account-selection-fresh.md).
 `SubjectKeyRegistrations` reconstructs retained encrypted custody/current writer;
 same-material rewrap and `RetireSubjectKey` preserve all subjects and immutable
 key-version tombstones. These are trusted deployment operations, not client CRUD.

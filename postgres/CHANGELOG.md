@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose pairwise account choice with the existing selected immediate-freshness
+  owner, retaining original actor, genuine B2 and late stable-sector binding.
+
 - Support the selected default-subject positive-age account-selection profile
   while retaining the original freshness deadline and durable outcomes.
 

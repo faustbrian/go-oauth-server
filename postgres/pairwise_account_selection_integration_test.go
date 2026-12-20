@@ -17,6 +17,11 @@ import (
 
 func nativePairwiseSelectionFixture(t *testing.T, faults ...*oauthCommitFault) selectAccountFixture {
 	t.Helper()
+	return nativePairwiseSelectionFixtureProfile(t, false, faults...)
+}
+
+func nativePairwiseSelectionFixtureProfile(t *testing.T, immediateFreshness bool, faults ...*oauthCommitFault) selectAccountFixture {
+	t.Helper()
 	x := nativeSelectAccountFixture(t, faults...)
 	installPairwiseMigration(t, x.f)
 	registration, err := oauth.NewOIDCSubjectRegistration("pairwise", "client.example", "subjects", 1)
@@ -28,6 +33,9 @@ func nativePairwiseSelectionFixture(t *testing.T, faults ...*oauthCommitFault) s
 	}
 	policy := pairwisePolicy(t, x.f, 1, [32]byte{1, 2, 3})
 	store, err := oauthpg.NewPairwiseAccountSelectionStore(x.f.pool, x.f.oauth, x.f.keys, x.accounts)
+	if immediateFreshness {
+		store, err = oauthpg.NewPairwiseFreshAccountSelectionStore(x.f.pool, x.f.oauth, x.f.keys, x.accounts)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

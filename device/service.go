@@ -267,7 +267,7 @@ func (s *Service) executeWith(ctx context.Context, e oauth.DeviceExecution, exec
 		var collision deviceCodeCollision
 		freshNoncommit := out.Completion.Outcome == identity.CommitOutcomeNotCommitted && !out.Completion.Replayed
 		canceled := ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-		if e.Action == oauth.DeviceIssue && freshNoncommit && !canceled && public == ErrUnavailable && errors.As(err, &collision) && collision.DeviceCodeCollisionBinding() != ([32]byte{}) {
+		if e.Action == oauth.DeviceIssue && freshNoncommit && !canceled && errors.Is(public, ErrUnavailable) && errors.As(err, &collision) && collision.DeviceCodeCollisionBinding() != ([32]byte{}) {
 			return completionOnly(out), collision
 		}
 		return completionOnly(out), public

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Project registered pairwise subjects for explicit account choice using the
+  same subject policy and genuine selected session, not fresh authentication.
+
 - Retain the explicit native account-selection outcome through the OIDC
   authorization boundary without treating selection as fresh authentication.
 

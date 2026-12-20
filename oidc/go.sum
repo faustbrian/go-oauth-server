@@ -30,6 +30,8 @@ github.com/faustbrian/go-oauth-server v0.0.0-20261220073952-ad9a39478a40 h1:I4b3
 github.com/faustbrian/go-oauth-server v0.0.0-20261220073952-ad9a39478a40/go.mod h1:0GfWisMRERBTvsikEuuqkjBIekaZZH5IaIbixsg4CGs=
 github.com/faustbrian/go-oauth-server v0.0.0-20261220090202-8bf1e838186d h1:yw4EnkEF1wWEf1aWDqstiR3YUOFdqn8lGUC90s0FNN8=
 github.com/faustbrian/go-oauth-server v0.0.0-20261220090202-8bf1e838186d/go.mod h1:uQvtPmTcbv5s17GO/ALSkMavgx1ymGkLvkgJeaypaHQ=
+github.com/faustbrian/go-oauth-server v0.0.0-20261220093558-c25461093483 h1:M72CtaTZFOaFa/ngy9VTDCP9CUiIvVDl83di7e7jlvk=
+github.com/faustbrian/go-oauth-server v0.0.0-20261220093558-c25461093483/go.mod h1:uQvtPmTcbv5s17GO/ALSkMavgx1ymGkLvkgJeaypaHQ=
 github.com/faustbrian/go-password/v2 v2.1.0 h1:wN8mjojmw9A3Z3GerLJRTRBUKqXzJDTF/CtgxxEeWug=
 github.com/faustbrian/go-password/v2 v2.1.0/go.mod h1:Tqc83xc8RVAsi6JAW3dkKM1OFVos7cfayeNHBbWstsA=
 github.com/faustbrian/go-secret-envelope/v2 v2.0.2 h1:oYeRj9oZGjl2fmsXb1gSXNBwAo3n7ys+hNLQUsdq8i4=

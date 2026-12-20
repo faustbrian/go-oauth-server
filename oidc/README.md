@@ -151,10 +151,13 @@ remain rejected. This combined profile adds no configuration or session owner.
 Standalone `select_account` has a separate [bounded native profile](../docs/selected-oidc-account-selection.md).
 It requires an actual committed account-set choice and the original one-use
 OAuth continuation, not same-user reauthentication. Only default-subject clients
-with `SubjectRegistration=nil` are selected; pairwise, selected `max_age` and
+with `SubjectRegistration=nil` are selected by that constructor; pairwise, selected `max_age` and
 selection prompt combinations explicitly deny. The four extension methods are
 unchanged, and signed `auth_time` remains the selected session's actual original
 password authentication time.
+
+Registered pairwise selection has its own explicit [native profile](../docs/selected-oidc-pairwise-account-selection.md),
+reusing the current sector mapping only after genuine account choice.
 
 Native RP-initiated logout is separately selected with `EndSessionEndpoint`, the
 actual `SessionCookie` policy and native `RPInitiatedLogout`. `ParseEndSessionQuery`

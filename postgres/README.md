@@ -1063,8 +1063,16 @@ For genuine account choice plus explicit immediate reauthentication, select
 `NewPairwiseFreshAccountSelectionBearerUserInfoStore` composition. The existing
 freshness owner requires actual new same-account B2 under original A custody;
 late pairwise binding retains the selected B sector mapping and original
-continuation deadline. Positive selected pairwise age remains closed. See the
+continuation deadline. Positive selected pairwise age remains closed in these
+constructors. See the
 [bounded profile](../docs/selected-oidc-pairwise-account-selection-fresh.md).
+`NewPairwiseMaxAgeAccountSelectionStore` and
+`NewPairwiseMaxAgeAccountSelectionBearerUserInfoStore` optionally compose the
+existing selected-age owner: current B needs no new authentication, while
+expired B requires actual same-account B2 under original A custody. The stable
+sector mapping and original continuation/deadline are retained, including a
+classified post-start age-expiry retry. See the
+[bounded profile](../docs/selected-oidc-pairwise-account-selection-max-age.md).
 `SubjectKeyRegistrations` reconstructs retained encrypted custody/current writer;
 same-material rewrap and `RetireSubjectKey` preserve all subjects and immutable
 key-version tombstones. These are trusted deployment operations, not client CRUD.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compose registered pairwise choice with the existing selected positive-age
+  owner, retaining current B, genuine expired B2 and original classified retry.
+
 - Compose pairwise account choice with the existing selected immediate-freshness
   owner, retaining original actor, genuine B2 and late stable-sector binding.
 

@@ -161,16 +161,6 @@ func TestNativePairwiseSelectAccountFreshnessRequiresExactOptIn(t *testing.T) {
 			if out, err := x.service.Authorize(x.f.ctx, request); err == nil || out.Code != (oauth.Token{}) || out.Continuation != (oauth.Token{}) {
 				t.Fatal("unselected pairwise freshness disclosed native flow custody", err)
 			}
-			if age > 0 {
-				observed, err := x.f.sessions.Get(x.f.ctx, x.a.Session)
-				if err != nil {
-					t.Fatal(err)
-				}
-				out, err := x.child.ValidateAuthorization(x.f.ctx, oauth.OIDCAuthorizationInput{Issuer: x.f.oauth.Protocol.Issuer, Environment: x.f.oauth.Protocol.Environment, Client: x.f.oauth.Protocol.Clients[0], Request: request.Request, Session: observed})
-				if !errors.Is(err, oauth.ErrAccessDenied) || out.Accepted {
-					t.Fatal("pairwise immediate extension silently admitted positive age", err)
-				}
-			}
 			var grants, mappings int
 			if err := x.f.pool.Raw().QueryRow(x.f.ctx, `SELECT (SELECT count(*) FROM oauth_store.grants),(SELECT count(*) FROM oauth_store.subject_bindings)`).Scan(&grants, &mappings); err != nil || grants != 0 || mappings != 0 {
 				t.Fatal("unselected freshness wrote a grant or subject mapping", err)

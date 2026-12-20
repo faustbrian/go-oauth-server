@@ -15,14 +15,15 @@ import (
 // supplies its row decision, never a phase, command binding or prepared grant.
 // The core retains the registered contributor and the original durable shapes.
 type deviceInvocation struct {
-	client          oauth.Client
-	mutation        deviceMutation
-	command         identity.CommandID
-	network         string
-	authentication  *clientAuthenticationSnapshot
-	codes           *devicePreparation
-	review          *deviceInvocationReview
-	issuanceSession *deviceInvocationReview
+	client                  oauth.Client
+	mutation                deviceMutation
+	command                 identity.CommandID
+	network                 string
+	authentication          *clientAuthenticationSnapshot
+	codes                   *devicePreparation
+	review                  *deviceInvocationReview
+	issuanceSession         *deviceInvocationReview
+	expectedIssuanceBinding [32]byte
 }
 
 type deviceInvocationReview struct {
@@ -42,11 +43,12 @@ type deviceRecoveryInvocation struct {
 // deviceParticipant borrows immutable device configuration for one invocation.
 // It supplies device lookup policy, not command/coordinator or grant authority.
 type deviceParticipant struct {
-	policy      oauth.DevicePolicy
-	lookupKeys  []oauth.TokenDigestKey
-	issuer      oauth.Issuer
-	environment string
-	storage     deviceStorage
+	policy        oauth.DevicePolicy
+	lookupKeys    []oauth.TokenDigestKey
+	issuer        oauth.Issuer
+	environment   string
+	storage       deviceStorage
+	codeCollision bool
 }
 
 func (d *deviceParticipant) digest(key oauth.TokenDigestKey, wire, client string, user bool) (oauth.TokenDigest, error) {
@@ -122,12 +124,30 @@ func (s *Store) devicePhase(c oauth.Client, m deviceMutation, id identity.Comman
 }
 
 func (s *Store) executeDeviceInvocation(ctx context.Context, in deviceInvocation, participant *deviceParticipant) (oauth.DeviceResult, error) {
-	p, err := s.stageDeviceInvocation(ctx, in, participant)
+	// Collision evidence belongs to this invocation, never the shared bridge.
+	owned := *participant
+	owned.codeCollision = false
+	p, err := s.stageDeviceInvocation(ctx, in, &owned)
 	if err != nil {
 		return oauth.DeviceResult{}, err
 	}
+	var binding [32]byte
+	if in.mutation.Action == oauth.DeviceIssue {
+		binding, err = s.deviceIssuanceBinding(in)
+		if err != nil {
+			return oauth.DeviceResult{}, err
+		}
+	}
+	if in.expectedIssuanceBinding != ([32]byte{}) && in.expectedIssuanceBinding != binding {
+		return oauth.DeviceResult{}, oauth.ErrAccessDenied
+	}
 	result, err := p.execute(ctx)
 	out := oauth.DeviceResult{Completion: oauth.Completion{Outcome: result.Outcome, CommandID: in.command, Replayed: !p.applied}}
+	if hint := p.deviceCollisionRetry(ctx, result, err, binding); hint != nil {
+		out.Completion.Outcome = identity.CommitOutcomeNotCommitted
+		out.Completion.Replayed = false
+		return out, hint
+	}
 	if in.mutation.Action == oauth.DeviceApprove || in.mutation.Action == oauth.DeviceDeny {
 		out.Condition = p.input.Device.Condition
 	} else if in.mutation.Action != oauth.DeviceIssue {

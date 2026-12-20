@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
+	"github.com/faustbrian/go-oauth-server/postgres/internal/deviceaccess"
 )
 
 type deviceDetails struct {
@@ -404,7 +406,13 @@ func (p *phase) checkDeviceCodeUniqueness(ctx context.Context, w kernel.Work) er
 		}
 		lookups = append(lookups, DeviceLookup{Version: key.Version(), User: user.Sum, Device: device.Sum})
 	}
-	return p.device.storage.LockUnique(ctx, w, DeviceLookupScope{TenantID: p.input.Grant.Tenant, ClientID: p.client.ID, RecordID: p.input.Grant.ID}, lookups)
+	err := p.device.storage.LockUnique(ctx, w, DeviceLookupScope{TenantID: p.input.Grant.Tenant, ClientID: p.client.ID, RecordID: p.input.Grant.ID}, lookups)
+	var collision deviceaccess.CodeCollisionError
+	if errors.As(err, &collision) {
+		p.device.codeCollision = true
+		return identity.ConflictError{}
+	}
+	return err
 }
 
 func (p *phase) mutateDevice(ctx context.Context, w kernel.Work) error {

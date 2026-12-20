@@ -226,6 +226,8 @@ type DeviceInvocation struct {
 	Authentication *DeviceClientProof
 	Codes          *DevicePreparation
 	Review         *DeviceReview
+	// Nonzero only restricts issue retries; it never replaces current admission.
+	ExpectedIssuanceBinding [32]byte
 }
 
 type DeviceReview struct {
@@ -249,7 +251,7 @@ func (b *DeviceBridge) Execute(ctx context.Context, in DeviceInvocation) (oauth.
 
 func nativeDeviceInvocation(in DeviceInvocation) deviceInvocation {
 	m := in.Mutation
-	command := deviceInvocation{client: in.Client, mutation: deviceMutation{Action: m.Action, Before: m.Before, After: m.After, Condition: m.Condition}, command: in.Command, network: in.Network, authentication: in.Authentication, codes: in.Codes}
+	command := deviceInvocation{client: in.Client, mutation: deviceMutation{Action: m.Action, Before: m.Before, After: m.After, Condition: m.Condition}, command: in.Command, network: in.Network, authentication: in.Authentication, codes: in.Codes, expectedIssuanceBinding: in.ExpectedIssuanceBinding}
 	if r := in.Review; r != nil {
 		command.review = &deviceInvocationReview{projection: r.Projection, observed: r.Observed, csrf: r.CSRF}
 	}

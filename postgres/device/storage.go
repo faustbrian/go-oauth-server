@@ -13,6 +13,7 @@ import (
 	kernel "github.com/faustbrian/go-identity/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 	postgres "github.com/faustbrian/go-oauth-server/postgres"
+	"github.com/faustbrian/go-oauth-server/postgres/internal/deviceaccess"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -101,7 +102,7 @@ func (s storage) LockUnique(ctx context.Context, w postgres.DeviceReadWork, scop
 			return rowErr
 		}
 		if found {
-			return identity.ConflictError{}
+			return deviceaccess.CodeCollisionError{}
 		}
 	}
 	return nil

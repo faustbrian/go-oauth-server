@@ -187,7 +187,7 @@ func (d *Store) issue(ctx context.Context, e oauth.DeviceExecution, source *post
 		return oauth.DeviceResult{}, postgres.DeviceError(ctx, err)
 	}
 	r := postgres.DeviceRecord{ID: string(id), Tenant: d.config.Policy.TenantID, ClientID: c.ID, LookupVersion: d.active.Version(), DeviceDigest: digest.Sum, UserDigest: user.Sum, State: "pending", Version: 1, LastCommand: id, CreatedAt: now, ExpiresAt: now.Add(d.config.Policy.TTL), NextPollAt: now.Add(d.config.Policy.PollInterval), Interval: d.config.Policy.PollInterval, Details: postgres.DeviceDetails{Policy: d.config.Policy, Issuer: d.env.Issuer.String(), Environment: d.env.Environment, Resource: c.Resource, ClientVersion: c.Version, ClientFingerprint: postgres.DeviceClientFingerprint(c), Scopes: selected, GlobalAuthorityID: directory.Query.GlobalAuthorityID, GlobalVersion: directory.GlobalVersion, TenantVersion: directory.TenantVersion}}
-	invocation := postgres.DeviceInvocation{Client: c, Mutation: postgres.DeviceMutation{Action: e.Action, After: r}, Command: id, Network: e.Network, Authentication: proof, Codes: &postgres.DevicePreparation{Wire: wire, UserCode: e.GeneratedUserCode}}
+	invocation := postgres.DeviceInvocation{Client: c, Mutation: postgres.DeviceMutation{Action: e.Action, After: r}, Command: id, Network: e.Network, Authentication: proof, Codes: &postgres.DevicePreparation{Wire: wire, UserCode: e.GeneratedUserCode}, ExpectedIssuanceBinding: e.ExpectedIssuanceBinding}
 	if source == nil {
 		return d.core.Execute(ctx, invocation)
 	}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Report actual device-code duplicates only with native rollback/primary-absence
+  proof, allowing one pre-reveal regeneration with a restrictive original-binding
+  expectation. Changed prebound consent cannot silently select a new revision.
+
 - Bind opt-in pending device issuance to exact existing native consent and the
   genuine session subject. Recheck its original epoch under the existing Work;
   withdrawal cannot fall back to unbound issuance or replacement consent.

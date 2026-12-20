@@ -78,6 +78,15 @@ background worker. See the [native adapter](../postgres/README.md).
   reveal-once device custody only after fresh known commitment. Device codes
   contain 32 random bytes in canonical 43-character base64url. User codes use
   eight nonconfusable characters, displayed as `XXXX-XXXX`.
+- `AuthorizeForSession` additionally binds the genuine current password-session
+  subject, but does not approve or create consent.
+- `AuthorizeForConsent` explicitly selects an existing exact native consent as
+  well as that subject. The native owner derives the consent from the original
+  subject, tenant, client and scopes; callers cannot select an ID or version.
+  Missing, stale, withdrawn or differently scoped consent denies without
+  fallback. This finite profile uses the ordinary non-expiring consent history,
+  not silent OIDC reuse. Explicit same-subject confirmation is still required;
+  approval retains the same consent ID/generation and advances its version once.
 - `Inspect` requires a genuine recent verified password session and returns
   safe client, scopes, resource, displayed code and original expiry. It cannot
   approve, issue consent or create a domain command.
@@ -123,11 +132,11 @@ the safe prompt and implement its own explicit interaction, authenticated
 session and CSRF channel. Native capability selection alone is not discovery or
 HTTP registration.
 
-**Are pre-bound identities, OIDC claims, workload clients or MFA downgrade
-supported?** No. This is the selected unbound, recent verified-password-human
-profile. A pre-bound identity profile remains a separate required profile, not
-an approximation with a caller-supplied user. Existing MFA sources are never
-downgraded into password-only admission.
+**Are pre-bound identities supported?** `AuthorizeForSession` and
+`AuthorizeForConsent` are explicit optional native profiles using actual recent
+password-session custody, never a caller-supplied user. An ordinary `Authorize`
+remains unbound. These selections do not add OIDC claims, workload clients or
+MFA sources; existing MFA sources are never downgraded into password-only admission.
 
 **Can I blindly retry an unknown response?** No credential replay is provided.
 Recover the original command's metadata. For lost issuance, start a new request

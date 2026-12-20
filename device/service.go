@@ -35,6 +35,14 @@ type SessionIssuanceStore interface {
 	ExecuteDeviceForSession(context.Context, oauth.DeviceExecution, oauth.DeviceSessionProjection) (oauth.DeviceResult, error)
 }
 
+// ConsentIssuanceStore is an optional native extension that binds an existing
+// consent selected by the native owner from the original authenticated session,
+// client and scopes. Missing or withdrawn consent must deny, never fall back to
+// unbound issuance. Issuance remains pending until explicit user approval.
+type ConsentIssuanceStore interface {
+	ExecuteDeviceForConsent(context.Context, oauth.DeviceExecution, oauth.DeviceSessionProjection) (oauth.DeviceResult, error)
+}
+
 // PollPolicy describes server-owned polling policy. SlowDown is fixed by
 // RFC8628 section3.5, not configuration; every early poll adds exactly5seconds.
 type PollPolicy struct{ Initial, SlowDown, Maximum time.Duration }
@@ -281,10 +289,44 @@ func (s *Service) Authorize(ctx context.Context, r DeviceRequest) (out Authoriza
 // unchanged, and later explicit approval must use that same subject. A store
 // without the optional native extension denies rather than issuing unbound.
 func (s *Service) AuthorizeForSession(ctx context.Context, r DeviceRequest, browser auth.BearerCredential) (Authorization, error) {
-	return s.authorize(ctx, r, &browser)
+	return s.authorize(ctx, r, func(ctx context.Context) (deviceExecutor, error) {
+		selected, ok := s.store.(SessionIssuanceStore)
+		if !ok || nilValue(selected) {
+			return nil, ErrAccessDenied
+		}
+		return s.bindIssuanceSession(ctx, browser, selected.ExecuteDeviceForSession)
+	})
 }
 
-func (s *Service) authorize(ctx context.Context, r DeviceRequest, browser *auth.BearerCredential) (out Authorization, err error) {
+// AuthorizeForConsent binds a pending request to the actual session subject and
+// that subject's existing exact client/scope consent. The native owner selects
+// and revalidates the consent; callers supply no subject or consent selector.
+// Missing, stale or withdrawn consent denies without creating a replacement or
+// falling back to another issuance profile. Explicit same-subject approval is
+// still required. A store without this optional extension fails closed.
+func (s *Service) AuthorizeForConsent(ctx context.Context, r DeviceRequest, browser auth.BearerCredential) (Authorization, error) {
+	return s.authorize(ctx, r, func(ctx context.Context) (deviceExecutor, error) {
+		selected, ok := s.store.(ConsentIssuanceStore)
+		if !ok || nilValue(selected) {
+			return nil, ErrAccessDenied
+		}
+		return s.bindIssuanceSession(ctx, browser, selected.ExecuteDeviceForConsent)
+	})
+}
+
+type deviceExecutor func(context.Context, oauth.DeviceExecution) (oauth.DeviceResult, error)
+
+func (s *Service) bindIssuanceSession(ctx context.Context, browser auth.BearerCredential, execute func(context.Context, oauth.DeviceExecution, oauth.DeviceSessionProjection) (oauth.DeviceResult, error)) (deviceExecutor, error) {
+	source, err := s.core.DeviceSessionSource(ctx, oauth.DeviceSessionSourceRequest{TenantID: s.config.TenantID, Session: browser})
+	if err != nil {
+		return nil, safeError(ctx, err)
+	}
+	return func(ctx context.Context, e oauth.DeviceExecution) (oauth.DeviceResult, error) {
+		return execute(ctx, e, source)
+	}, nil
+}
+
+func (s *Service) authorize(ctx context.Context, r DeviceRequest, prepare func(context.Context) (deviceExecutor, error)) (out Authorization, err error) {
 	defer func() {
 		if recover() != nil {
 			out = Authorization{Completion: out.Completion}
@@ -298,18 +340,12 @@ func (s *Service) authorize(ctx context.Context, r DeviceRequest, browser *auth.
 	}
 	defer stop()
 	execute := s.store.ExecuteDevice
-	if browser != nil {
-		selected, ok := s.store.(SessionIssuanceStore)
-		if !ok || nilValue(selected) {
-			return out, ErrAccessDenied
-		}
-		source, err := s.core.DeviceSessionSource(ctx, oauth.DeviceSessionSourceRequest{TenantID: s.config.TenantID, Session: *browser})
+	if prepare != nil {
+		selected, err := prepare(ctx)
 		if err != nil {
-			return out, safeError(ctx, err)
+			return out, err
 		}
-		execute = func(ctx context.Context, e oauth.DeviceExecution) (oauth.DeviceResult, error) {
-			return selected.ExecuteDeviceForSession(ctx, e, source)
-		}
+		execute = selected
 	}
 	if !boundedText(r.Network, 128) {
 		return out, ErrInvalidRequest

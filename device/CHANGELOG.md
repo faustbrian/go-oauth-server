@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit pending issuance bound to native-derived existing consent and
+  the genuine session subject. Missing or withdrawn consent fails closed;
+  same-subject explicit approval and one-use polling remain required.
+
 - Accept empty device authorization forms with confidential Basic credentials
   when scope and resource are omitted. The OAuth authority still authenticates
   the client and selects its configured policy defaults; polling is unchanged.

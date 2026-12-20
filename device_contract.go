@@ -86,6 +86,9 @@ type DeviceExecution struct {
 	Origin, Network, DeviceCode, UserCode string
 	GeneratedDeviceCode                   Token
 	GeneratedUserCode                     string
+	// ExpectedIssuanceBinding only restricts a collision retry to the original
+	// native binding. Zero selects ordinary issuance; no value grants authority.
+	ExpectedIssuanceBinding [32]byte
 }
 
 func (DeviceExecution) Format(f fmt.State, _ rune) {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a restrictive expected issuance binding to device execution for a single
+  known noncommitted code-collision retry. It grants no authorization or
+  permission to recover an unknown or committed result.
+
 - Admit the explicitly configured confidential `openid phone` registration
   ceiling while keeping confidential phone metadata replacement unselected.
 

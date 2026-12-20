@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require genuine new same-account proof for selected default-subject
+  `select_account` with explicit `max_age=0`, retaining actual signed auth_time.
+
 - Project registered pairwise subjects for explicit account choice using the
   same subject policy and genuine selected session, not fresh authentication.
 

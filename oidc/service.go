@@ -205,7 +205,8 @@ func (s *Service) ValidateAuthorization(ctx context.Context, in oauth.OIDCAuthor
 		if in.Request.Prompt != "" && in.Request.Prompt != "login" && in.Request.Prompt != "none" && in.Request.Prompt != "consent" && in.Request.Prompt != "select_account" && !combinedPrompt {
 			return oauth.OIDCAuthorizationProjection{}, oauth.ErrInvalidRequest
 		}
-		if in.Request.Prompt == "select_account" && (in.Request.MaxAge != nil || in.Reauthentication != nil) {
+		selectedImmediateFreshness := in.Request.Prompt == "select_account" && in.Request.MaxAge != nil && *in.Request.MaxAge == 0
+		if in.Request.Prompt == "select_account" && (in.Request.MaxAge != nil && !selectedImmediateFreshness || in.Reauthentication != nil && !selectedImmediateFreshness || selectedImmediateFreshness && in.Client.SubjectRegistration != nil) {
 			return oauth.OIDCAuthorizationProjection{}, oauth.ErrAccessDenied
 		}
 		bindings, err := in.Session.Session.Bindings()

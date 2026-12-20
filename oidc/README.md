@@ -160,7 +160,10 @@ Registered pairwise selection has its own explicit [native profile](../docs/sele
 reusing the current sector mapping only after genuine account choice.
 Its separately selected [immediate-authentication profile](../docs/selected-oidc-pairwise-account-selection-fresh.md)
 adds `max_age=0`, requiring genuine selected same-account B2 rather than original
-A or enrolled B1. Positive selected pairwise age remains unavailable.
+A or enrolled B1.
+Its separate [positive-age profile](../docs/selected-oidc-pairwise-account-selection-max-age.md)
+uses current selected B authentication while within its age, and requires
+genuine same-account B2 only when expired. Pairwise binding stays native and late.
 
 Native RP-initiated logout is separately selected with `EndSessionEndpoint`, the
 actual `SessionCookie` policy and native `RPInitiatedLogout`. `ParseEndSessionQuery`

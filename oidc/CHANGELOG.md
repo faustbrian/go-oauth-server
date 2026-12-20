@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Honor registered pairwise selected positive authentication age while retaining
+  exact subject policy and the existing current/fresh authentication projection.
+
 - Honor explicit selected-account immediate reauthentication for registered
   pairwise subjects while retaining exact subject-policy and original-flow custody.
 

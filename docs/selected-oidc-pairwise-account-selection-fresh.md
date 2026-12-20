@@ -1,7 +1,8 @@
 # Pairwise selected immediate authentication
 
 This opt-in extends registered-sector `prompt=select_account` with explicit
-`max_age=0`. Positive age remains a separate unavailable profile. It reuses the
+`max_age=0`. [Positive age](selected-oidc-pairwise-account-selection-max-age.md)
+is selected separately. This profile reuses the
 existing native account-set choice, immediate reauthentication and pairwise
 mapping owners; no session, derivation, command or result authority is added.
 

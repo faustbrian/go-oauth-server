@@ -7,6 +7,9 @@ UI, providers, new sessions or another account-selection authority.
 
 The separately selected [immediate-authentication profile](selected-oidc-pairwise-account-selection-fresh.md)
 adds only explicit `max_age=0`; this original constructor remains unchanged.
+Selected positive authentication age has a separate
+[bounded profile](selected-oidc-pairwise-account-selection-max-age.md);
+the original standalone constructors retain their absent-age semantics.
 
 Use `postgres.NewPairwiseAccountSelectionStore` with the actual same-primary
 `session/postgres.AccountSetExecutor`, existing OIDC `SubjectPolicy`, exact

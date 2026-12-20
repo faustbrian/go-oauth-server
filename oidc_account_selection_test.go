@@ -66,7 +66,7 @@ func TestOIDCAccountSelectionCoreRequiresExplicitBoundedProfile(t *testing.T) {
 			}
 			out, err := service.Authorize(t.Context(), oauth.AuthorizeRequest{TenantID: "tenant", Session: bearer, Request: request, Network: "192.0.2.1", AccountSelection: browser})
 			switch variant {
-			case "selected":
+			case "selected", "max age zero":
 				if err != nil || out.Outcome != oauth.AccountSelectionRequired || calls != 1 {
 					t.Fatal("explicit bounded core selection denied", err)
 				}

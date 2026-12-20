@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve the selected default-subject `select_account` with `max_age=0`
+  continuation and independently borrowed genuine selected-account reauthentication.
+
 - Permit the selected native pairwise account-choice profile while retaining
   original protocol custody, explicit browser choice and unsupported-age denial.
 

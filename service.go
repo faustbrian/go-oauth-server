@@ -364,10 +364,11 @@ type AuthorizationCommand struct {
 // same-user session. The adapter authenticates/fences the original interaction,
 // both applicable sources and synchronizer; identifiers alone confer no authority.
 type ContinuationCommand struct {
-	Request         ContinueRequest
-	Client          Client
-	Session         session.GetResult
-	SelectedSession session.GetResult
+	Request                  ContinueRequest
+	Client                   Client
+	Session                  session.GetResult
+	SelectedSession          session.GetResult
+	ReauthenticatedSelection session.GetResult
 	// OIDC has AuthorizationCommand.OIDC's synchronous borrowed lifetime.
 	// Selected success requires evaluation against the original stored request
 	// and applicable original/new session context before protected Work.
@@ -539,7 +540,7 @@ func (s *Service) Authorize(ctx context.Context, request AuthorizeRequest) (out 
 	if err != nil || !visible(request.Network, 128) {
 		return out, ErrInvalidRequest
 	}
-	if (input.Prompt == "select_account") != (request.AccountSelection != nil) || input.Prompt == "select_account" && input.MaxAge != nil {
+	if (input.Prompt == "select_account") != (request.AccountSelection != nil) || input.Prompt == "select_account" && input.MaxAge != nil && *input.MaxAge != 0 {
 		return out, ErrAccessDenied
 	}
 	if s.config.ManagedClients != nil && strings.HasPrefix(client.ID, ManagedClientPrefix) && request.TenantID != s.config.ManagedClients.TenantID {
@@ -633,6 +634,15 @@ func (s *Service) Continue(ctx context.Context, request ContinueRequest) (out Au
 		command.SelectedSession, err = s.source(ctx, request.TenantID, choice.TargetSession)
 		if err != nil || !command.SelectedSession.Authenticated {
 			return out, ErrAccessDenied
+		}
+		if fresh := choice.Reauthentication; fresh != nil {
+			if fresh.CSRF == (session.CSRFToken{}) {
+				return out, ErrAccessDenied
+			}
+			command.ReauthenticatedSelection, err = s.source(ctx, request.TenantID, fresh.Session)
+			if err != nil || !command.ReauthenticatedSelection.Authenticated {
+				return out, ErrAccessDenied
+			}
 		}
 	}
 	var authentication oidcAuthorizationCall

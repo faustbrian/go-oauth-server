@@ -137,8 +137,11 @@ func (p ManagedClientPolicy) AllowsMetadataReplacement(current Client, scopes []
 		return false
 	}
 	if current.Public {
-		if !p.PublicOIDCUpdates || current.AuthenticationMethod != "none" || current.SubjectRegistration != nil {
+		if !p.PublicOIDCUpdates || current.AuthenticationMethod != "none" {
 			return false
+		}
+		if current.SubjectRegistration != nil {
+			return p.PublicPairwiseUpdates && minimalManagedBrowserOIDC(current.DeviceAuthorization, current.Scopes) && minimalManagedBrowserOIDC(current.DeviceAuthorization, scopes) && p.AllowsRegistration(true, current.DeviceAuthorization, current.Scopes, current.SubjectRegistration)
 		}
 		if p.PublicOIDCClaimsUpdates {
 			return p.AllowsRegistration(true, current.DeviceAuthorization, current.Scopes, nil) && p.AllowsRegistration(true, current.DeviceAuthorization, scopes, nil)
@@ -177,7 +180,9 @@ func sameSubjectRegistration(a, b *OIDCSubjectRegistration) bool {
 // secret custody. Default-subject/openid-only browser registrations need their
 // explicit PublicOIDCUpdates or ConfidentialOIDCUpdates selection and composed
 // OIDC owner. Confidential pairwise and public account-claim replacements require
-// their additional operation selectors. Confidential default-subject account
+// their additional operation selectors. Public single-host pairwise replacements
+// require PublicPairwiseUpdates and retain the exact original subject policy.
+// Confidential default-subject account
 // claims additionally require ConfidentialOIDCClaimsUpdates and the existing
 // ConfidentialOIDCScopes ceiling; other OIDC/static/workload variants deny.
 func (s *Service) ClientUpdate(ctx context.Context, r ClientUpdateRequest) (out ClientUpdateResult, err error) {

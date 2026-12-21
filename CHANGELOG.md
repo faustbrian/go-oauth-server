@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicit root public pairwise client metadata replacement, preserving the
+  original subject registration, public none authentication and no-secret class.
+  Matching native persistence remains a separately selected consumer profile.
+
 - Add explicitly selected, purpose-separated authorization prelogin context
   and original-flow cookie composition through the existing signer and issuer.
   See [authorization prelogin](AUTHORIZATION_PRELOGIN.md); legacy authorization

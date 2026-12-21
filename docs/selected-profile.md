@@ -221,6 +221,14 @@ user/org ownership, dynamic registration HTTP, workload or OIDC
 management. Its forward migration and policy-epoch adoption requirements are
 separate from this unchanged static profile.
 
+Managed public single-host pairwise metadata replacement additionally requires
+`ManagedClientPolicy.PublicPairwiseUpdates`, `PublicOIDCUpdates` and an exact
+`PublicPairwiseRegistrations` entry. It preserves the original subject policy,
+`openid`-only scopes and public `none` authentication; it cannot change the
+registered sector or introduce secret custody. This root contract requires a
+matching native updater and does not enable existing PostgreSQL/reference
+composition. See [the finite root profile](public-pairwise-client-updates.md).
+
 ### Optional own-consent management
 
 The additive `ConsentManager` interface does not alter existing `Store`

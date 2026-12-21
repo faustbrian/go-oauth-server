@@ -97,6 +97,11 @@ type ManagedClientPolicy struct {
 	// single-host registrations. It requires PublicClients and PublicOIDC; nil
 	// preserves the existing public-default and confidential-only selections.
 	PublicPairwiseRegistrations []OIDCSubjectRegistration `json:",omitempty"`
+	// PublicPairwiseUpdates additionally selects redirect/post-logout replacement
+	// for existing public, openid-only single-host pairwise registrations. It
+	// requires PublicOIDCUpdates and PublicPairwiseRegistrations, preserves the
+	// original subject registration and selects no secret or manager authority.
+	PublicPairwiseUpdates bool `json:",omitempty"`
 	// DeviceAuthorization is an explicit ceiling for newly managed device
 	// registrations; false preserves the existing browser-only namespace.
 	DeviceAuthorization bool
@@ -135,6 +140,9 @@ func (p ManagedClientPolicy) validated(c Config) (ManagedClientPolicy, error) {
 		return ManagedClientPolicy{}, ErrInvalidRequest
 	}
 	if p.ConfidentialPairwiseUpdates && (!p.ConfidentialOIDCUpdates || len(p.PairwiseRegistrations) == 0) {
+		return ManagedClientPolicy{}, ErrInvalidRequest
+	}
+	if p.PublicPairwiseUpdates && (!p.PublicOIDCUpdates || len(p.PublicPairwiseRegistrations) == 0) {
 		return ManagedClientPolicy{}, ErrInvalidRequest
 	}
 	if len(p.PublicOIDCScopes) != 0 {

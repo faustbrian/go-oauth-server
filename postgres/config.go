@@ -145,6 +145,7 @@ type Store struct {
 	pairwiseAccountSelection   bool
 	selectedImmediateFreshness bool
 	selectedMaximumAge         bool
+	prelogin                   *authorizationPreloginProfile
 }
 
 var _ oauth.Store = (*Store)(nil)

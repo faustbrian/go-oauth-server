@@ -145,6 +145,7 @@ type phaseInput struct {
 	SelectedOriginalSource      []identity.FeatureField       `json:",omitempty"`
 	SelectionSource             *accountSelectionSource       `json:",omitempty"`
 	SelectedPreviousSource      []identity.FeatureField       `json:",omitempty"`
+	AuthorizationPrelogin       *authorizationPreloginInput   `json:",omitempty"`
 }
 
 type consentMutation struct {
@@ -271,6 +272,10 @@ func selectedScopes(values []string) ([]string, error) {
 // sealed GetResult custody again and rechecks every current owner inside native
 // preparation/apply/final commit. It never issues or replaces a local session.
 func (s *Store) Authorize(ctx context.Context, c oauth.AuthorizationCommand) (oauth.AuthorizeResult, error) {
+	return s.authorize(ctx, c, nil)
+}
+
+func (s *Store) authorize(ctx context.Context, c oauth.AuthorizationCommand, prelogin *oauth.AuthorizationPreloginContinuationCommand) (oauth.AuthorizeResult, error) {
 	ctx, stop, err := s.bounded(ctx)
 	if err != nil {
 		return oauth.AuthorizeResult{}, err
@@ -356,6 +361,11 @@ func (s *Store) Authorize(ctx context.Context, c oauth.AuthorizationCommand) (oa
 		p.input.Grant.ExpiresAt = minTime(p.input.Grant.ExpiresAt, approved.ExpiresAt)
 	}
 	p.bind(command, "identity.oauth-server.authorize", string(command))
+	if prelogin != nil {
+		if err := p.captureAuthorizationPrelogin(ctx, *prelogin); err != nil {
+			return oauth.AuthorizeResult{}, err
+		}
+	}
 	if err := p.captureAccountSelection(ctx, c.AccountSelection); err != nil {
 		return oauth.AuthorizeResult{}, err
 	}

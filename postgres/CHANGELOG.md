@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Compose selected signed prelogin authorization with the original cookie,
+  password session, consent and code Work. Consume the prelogin flow atomically
+  while retaining ordinary authorization and metadata-only recovery.
+
 - Compose registered pairwise choice with the existing selected positive-age
   owner, retaining current B, genuine expired B2 and original classified retry.
 

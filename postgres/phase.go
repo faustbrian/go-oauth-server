@@ -88,6 +88,7 @@ type phase struct {
 	membershipObservation *organization.CredentialAuthorityObservation
 	accountSelection      *accountSelectionPhase
 	selectedFresh         *selectedFreshCustody
+	prelogin              *authorizationPreloginPhase
 }
 
 var _ kernel.FeaturePreparationContributor = (*phase)(nil)
@@ -404,6 +405,9 @@ func (p *phase) execute(ctx context.Context) (result identity.CommandResult, exe
 func (p *phase) buildCommand() error {
 	i := p.input
 	b := i.Binding
+	if err := p.validateAuthorizationPreloginInput(); err != nil {
+		return err
+	}
 	if i.HumanRefresh != nil && i.Transition != rotateRefresh {
 		return oauth.ErrInvalidRequest
 	}
@@ -816,6 +820,9 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 	if err := p.checkPreviousSource(ctx, w); err != nil {
 		return err
 	}
+	if err := p.checkAuthorizationPrelogin(ctx, w); err != nil {
+		return err
+	}
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
 		return err
@@ -1217,6 +1224,9 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 		switch kind {
 		case oauth.TokenContinuation:
 			expires = minTime(expires, i.CreatedAt.Add(p.store.config.Protocol.ContinuationTTL))
+			if i.AuthorizationPrelogin != nil {
+				expires = minTime(expires, i.AuthorizationPrelogin.ExpiresAt)
+			}
 		case oauth.TokenCode:
 			expires = minTime(expires, i.CreatedAt.Add(p.store.config.Protocol.CodeTTL))
 			if authenticationRequested(i.Request) && i.Transition == approveInteraction {
@@ -1569,7 +1579,13 @@ func (p *phase) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Comm
 			return identity.FeatureReceipt{}, err
 		}
 	} else {
+		if err := p.reserveAuthorizationPrelogin(ctx, w); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
 		if err := p.mutate(ctx, w); err != nil {
+			return identity.FeatureReceipt{}, err
+		}
+		if err := p.finalizeAuthorizationPrelogin(ctx, w); err != nil {
 			return identity.FeatureReceipt{}, err
 		}
 	}
@@ -1608,6 +1624,9 @@ func (p *phase) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identit
 func (p *phase) checkArtifactExpiry(ctx context.Context, w kernel.Work) error {
 	now, err := w.DatabaseTime(ctx)
 	if err != nil {
+		return err
+	}
+	if err := p.checkAuthorizationPreloginDeadline(now); err != nil {
 		return err
 	}
 	if p.sessionProof != nil || p.sessionAccess != nil {

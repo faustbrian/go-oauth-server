@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Combine selected signed prelogin authorization with the existing public
+  bearer UserInfo owner, retaining current opaque locator and issuer fences.
+
 - Compose selected signed prelogin authorization with the original cookie,
   password session, consent and code Work. Consume the prelogin flow atomically
   while retaining ordinary authorization and metadata-only recovery.

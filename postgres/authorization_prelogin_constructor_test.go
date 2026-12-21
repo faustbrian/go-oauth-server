@@ -57,6 +57,22 @@ func TestAuthorizationPreloginNativeConstructionIsExplicitAndDoesNoIO(t *testing
 	if err != nil || !selected.AuthorizationPreloginConfigured() {
 		t.Fatal("complete selected native owner unavailable at startup", err)
 	}
+	if out, err := oauthpostgres.NewPublicBearerUserInfoAuthorizationPreloginStore(pool, c, keys, selection); err == nil || out != nil {
+		t.Fatal("composite bypassed existing public bearer UserInfo selection")
+	}
+	public := c
+	public.Protocol.OIDCScopes, _ = oauth.NewOIDCScopeCatalog([]string{"openid"})
+	policy := *public.Protocol.ManagedClients
+	policy.PublicOIDC = true
+	public.Protocol.ManagedClients = &policy
+	composite, err := oauthpostgres.NewPublicBearerUserInfoAuthorizationPreloginStore(pool, public, keys, selection)
+	if err != nil || !composite.AuthorizationPreloginConfigured() {
+		t.Fatal("existing public bearer issuer could not compose original prelogin owner", err)
+	}
+	ordinary, err := oauthpostgres.NewPublicBearerUserInfoStore(pool, public, keys)
+	if err != nil || ordinary.AuthorizationPreloginConfigured() {
+		t.Fatal("composite changed ordinary public bearer selection", err)
+	}
 	selection.LookupKeys[0] = session.DigestKey{}
 	if !selected.AuthorizationPreloginConfigured() {
 		t.Fatal("caller mutated selected native key custody")

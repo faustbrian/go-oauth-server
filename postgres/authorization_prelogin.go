@@ -50,11 +50,30 @@ var _ oauth.AuthorizationPreloginStore = (*Store)(nil)
 // policy callback or entropy generation. The borrowed pool/keyring and immutable
 // configuration must outlive concurrent calls. NewStore remains unselected.
 func NewAuthorizationPreloginStore(pool *database.Pool, config Config, keys *keyring.Provider, selected AuthorizationPreloginConfig) (*Store, error) {
-	if !boundedText(string(selected.ActorID), 128) || len(selected.LookupKeys) < 1 || len(selected.LookupKeys) > 4 {
+	s, err := NewStore(pool, config, keys)
+	if err != nil {
 		return nil, oauth.ErrInvalidRequest
 	}
-	s, err := NewStore(pool, config, keys)
-	if err != nil || s.config.Protocol.ManagedClients == nil {
+	return selectAuthorizationPrelogin(s, selected)
+}
+
+// NewPublicBearerUserInfoAuthorizationPreloginStore composes the existing
+// managed public openid-only bearer UserInfo profile with original OAuth
+// pre-login issuance/display/consumption. It retains all locator, current
+// client/source/consent and expiry fences from NewPublicBearerUserInfoStore.
+// Neither ordinary constructor activates the other profile. Install both
+// owners' existing histories; construction and borrowed resource ownership
+// match those constructors and perform no I/O or credential generation.
+func NewPublicBearerUserInfoAuthorizationPreloginStore(pool *database.Pool, config Config, keys *keyring.Provider, selected AuthorizationPreloginConfig) (*Store, error) {
+	s, err := NewPublicBearerUserInfoStore(pool, config, keys)
+	if err != nil {
+		return nil, err
+	}
+	return selectAuthorizationPrelogin(s, selected)
+}
+
+func selectAuthorizationPrelogin(s *Store, selected AuthorizationPreloginConfig) (*Store, error) {
+	if s == nil || s.config.Protocol.ManagedClients == nil || !boundedText(string(selected.ActorID), 128) || len(selected.LookupKeys) < 1 || len(selected.LookupKeys) > 4 {
 		return nil, oauth.ErrInvalidRequest
 	}
 	profile := &authorizationPreloginProfile{actor: identity.ActorID(strings.Clone(string(selected.ActorID))), keys: slices.Clone(selected.LookupKeys)}

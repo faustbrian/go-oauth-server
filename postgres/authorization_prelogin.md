@@ -6,6 +6,12 @@ clients. Ordinary `NewStore` remains unselected, and ordinary `Authorize` retain
 its login-required behavior. `AuthorizationPreloginConfigured` is a no-I/O startup
 predicate, not a database installation or health check.
 
+For the existing minimal managed public OIDC issuer, select
+`NewPublicBearerUserInfoAuthorizationPreloginStore` instead. It composes the
+original public bearer UserInfo profile before adding the same selected
+pre-auth owner, retaining its locator and current client/source/consent fences.
+It neither replaces UserInfo with session authentication nor backfills locators.
+
 The selection supplies a trusted service actor, 1..4 dedicated retained flow-cookie
 lookup keys and one active key version. Never reuse a version for different key
 material. Retain every outstanding flow's key and the original coordinator,

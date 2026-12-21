@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add explicitly selected, purpose-separated authorization prelogin context
+  and original-flow cookie composition through the existing signer and issuer.
+  See [authorization prelogin](AUTHORIZATION_PRELOGIN.md); legacy authorization
+  remains unchanged and native completion owns atomic use.
+
 - Admit selected default-subject positive-age account choice with the original
   freshness deadline and retained protocol custody.
 

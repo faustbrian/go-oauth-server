@@ -526,6 +526,10 @@ func (s *Service) source(ctx context.Context, tenant identity.TenantID, browser 
 // then delegates genuine session custody without selecting another subject.
 // Missing/inactive sessions yield LoginRequired; operational failures deny.
 func (s *Service) Authorize(ctx context.Context, request AuthorizeRequest) (out AuthorizeResult, err error) {
+	return s.authorize(ctx, request, nil)
+}
+
+func (s *Service) authorize(ctx context.Context, request AuthorizeRequest, prelogin *authorizationPreloginCompletion) (out AuthorizeResult, err error) {
 	defer func() {
 		if recover() != nil {
 			out, err = AuthorizeResult{Outcome: AuthorizationUnknown}, ErrUnavailable
@@ -576,7 +580,16 @@ func (s *Service) Authorize(ctx context.Context, request AuthorizeRequest) (out 
 			subjectCandidate = &owned
 		}
 	}
-	out, err = s.deps.Store.Authorize(ctx, AuthorizationCommand{Request: input.snapshot(), Client: client.snapshot(), Session: source, Browser: request.Session, Network: request.Network, SubjectCandidate: subjectCandidate, OIDC: oidcAuthorization, AccountSelection: request.AccountSelection})
+	command := AuthorizationCommand{Request: input.snapshot(), Client: client.snapshot(), Session: source, Browser: request.Session, Network: request.Network, SubjectCandidate: subjectCandidate, OIDC: oidcAuthorization, AccountSelection: request.AccountSelection}
+	if prelogin == nil {
+		out, err = s.deps.Store.Authorize(ctx, command)
+	} else {
+		native, ok := s.deps.Store.(AuthorizationPreloginStore)
+		if !ok || nilDependency(native) {
+			return out, ErrAccessDenied
+		}
+		out, err = native.AuthorizeFromPrelogin(ctx, AuthorizationPreloginContinuationCommand{Authorization: command, Prelogin: prelogin.prelogin, Origin: prelogin.origin, CSRF: prelogin.csrf})
+	}
 	if err != nil || ctx.Err() != nil {
 		if ctx.Err() == nil && input.Prompt == "none" && out.Outcome == 0 && out.CommandID == "" && (errors.Is(err, ErrLoginRequired) || errors.Is(err, ErrConsentRequired)) {
 			return s.silentError(input, err)

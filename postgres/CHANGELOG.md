@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select public single-host pairwise client metadata replacement through the
+  existing native Work, preserving registered subject custody, no-secret class,
+  original command recovery and prior-grant invalidation.
+
 - Combine selected signed prelogin authorization with the existing public
   bearer UserInfo owner, retaining current opaque locator and issuer fences.
 

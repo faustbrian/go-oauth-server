@@ -774,8 +774,9 @@ Use matching root support; public/default OIDC or confidential
 `PairwiseRegistrations` alone never selects this profile. Confidential OIDC
 need not be enabled. Each public registration is browser-only, `openid`-only,
 immutable and bound to its exact trusted single-host sector. Additional claims,
-sector-identifier URIs, device registration and metadata replacement remain
-unselected. Managers supply a permitted registration, never subject/key material.
+sector-identifier URIs and device registration remain unselected. Metadata
+replacement needs the separate public pairwise update profile below. Managers
+supply a permitted registration, never subject/key material.
 
 Retain installed public-client, signing and pairwise migration histories; no new
 schema is introduced. The public-only allowlist selects the same existing
@@ -1004,6 +1005,24 @@ and sector remain unchanged, including under protected mutation/recovery fences.
 Replacement redirects must retain that sector even when another host is in the
 global redirect ceiling. Subject custody remains with the existing installed
 pairwise keys/bindings; new grants reuse the same stable binding, not a new subject.
+
+For already-supported public single-host pairwise clients, independently select
+`Protocol.ManagedClients.PublicPairwiseUpdates` alongside `PublicOIDCUpdates`
+and the exact `PublicPairwiseRegistrations` ceiling. Use a matching public root
+version and the same installed public/rotation/signing/pairwise/update history;
+no new schema or native selector is needed. Keep `Management.Public=true`,
+`Scopes: []string{"openid"}` and the original subject registration. No request
+subject edit or class conversion is accepted, even when the target subject
+policy or redirect host is otherwise trusted for another client. The shared
+predicate repeats at the original protected Work fences; public secret slots
+remain null, the authority version advances once, and old consent/grants deny.
+Fresh independent RP consumption retains the original pairwise subject.
+
+`TestNativePublicPairwiseClientUpdate*` covers the actual public none/S256/RP
+consumer, manager/owner/CSRF/version/sector denials, required-effect rollback,
+and lost-COMMIT recovery followed by current-authorized exact replay. The new
+update-only selector leaves retained native preparation identity unchanged.
+It adds no HTTP/Reference enablement, subject-key owner or recovery engine.
 
 For already-supported public account-claims clients, additionally select
 `Protocol.ManagedClients.PublicOIDCClaimsUpdates` alongside `PublicOIDCUpdates`

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add explicitly selected public pairwise bearer-only UserInfo through the
+  original locator and subject owners, retaining secretless current authority
+  and leaving existing public/default and confidential selectors unchanged.
+
 - Select public single-host pairwise client metadata replacement through the
   existing native Work, preserving registered subject custody, no-secret class,
   original command recovery and prior-grant invalidation.

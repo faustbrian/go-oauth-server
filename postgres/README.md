@@ -788,6 +788,21 @@ code/S256 remain mandatory. Current client metadata uses registered `none` and
 NULL secret digest; creation, retries and unknown recovery disclose no secret.
 Supplied Basic credentials deny rather than downgrading the registered method.
 
+For bearer-only UserInfo, independently select
+`NewPublicPairwiseBearerUserInfoStore` and install the existing
+`UserInfoBearerMigrationSource` after the complete public/signing/pairwise
+history. Its allowlist is exactly `ManagedClients.PublicPairwiseRegistrations`;
+public default-subject `openid` clients retain their existing behavior. Compose
+the same OIDC child and original subject policy. New eligible code/refresh
+issuance records a digest-only locator in the original Work; no old token or
+subject is backfilled. The existing public/default and confidential constructors
+do not acquire this profile. Bearer lookup reuses the same exact issuer,
+environment, audience, original credential/user/directory/policy epochs,
+current client/grant and nonrenewing deadline checks, and returns only the
+independently verified pairwise `sub`. Ordinary browser signout retains the
+existing approved-grant policy; refresh-family revocation and credential/owner
+withdrawal deny bearer UserInfo.
+
 Independent RPs must verify discovery/JWKS/signature/issuer/audience/nonce/expiry
 and equal ID-token/UserInfo `sub`. Same-sector registrations retain stable
 identity through native reconstruction, derivation-key rotation and secretless

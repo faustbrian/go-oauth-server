@@ -28,6 +28,7 @@ const (
 	bearerUserInfoPublicEmail
 	bearerUserInfoPublicName
 	bearerUserInfoPhone
+	bearerUserInfoPublicPairwise
 )
 
 // NewBearerUserInfoStore explicitly selects bearer-only UserInfo for managed
@@ -78,6 +79,18 @@ func NewPublicBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.P
 	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoPublic)
 }
 
+// NewPublicPairwiseBearerUserInfoStore additionally selects managed secretless
+// openid-only clients whose exact pairwise registration is trusted by
+// ManagedClients.PublicPairwiseRegistrations. Install the existing public,
+// signing, pairwise and UserInfoBearerMigrationSource histories before use and
+// compose the OIDC child with its original subject policy. Default-subject
+// public clients retain their existing behavior; confidential clients and
+// additional claims remain unselected. No locators or subjects are backfilled.
+// Construction and resource ownership match NewPublicBearerUserInfoStore.
+func NewPublicPairwiseBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provider) (*Store, error) {
+	return newBearerUserInfoStore(pool, c, keys, bearerUserInfoPublicPairwise)
+}
+
 // NewPublicEmailBearerUserInfoStore selects default-subject managed secretless
 // clients with openid and explicitly configured email. Install the same
 // UserInfoBearerMigrationSource history and compose the email-enabled OIDC
@@ -110,7 +123,7 @@ func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provide
 		return nil, oauth.ErrInvalidRequest
 	}
 	switch profile {
-	case bearerUserInfoPublic:
+	case bearerUserInfoPublic, bearerUserInfoPublicPairwise:
 		if !s.config.PublicClients || !managed.PublicOIDC || len(managed.PublicOIDCScopes) != 0 ||
 			!slices.Equal(protocol.OIDCScopes.Scopes(), []string{"openid"}) {
 			return nil, oauth.ErrInvalidRequest
@@ -129,6 +142,10 @@ func newBearerUserInfoStore(pool *database.Pool, c Config, keys *keyring.Provide
 	case bearerUserInfoDefault, bearerUserInfoPublic, bearerUserInfoPublicEmail, bearerUserInfoPublicName:
 	case bearerUserInfoPairwise:
 		if len(managed.PairwiseRegistrations) == 0 {
+			return nil, oauth.ErrInvalidRequest
+		}
+	case bearerUserInfoPublicPairwise:
+		if len(managed.PublicPairwiseRegistrations) == 0 {
 			return nil, oauth.ErrInvalidRequest
 		}
 	case bearerUserInfoEmail, bearerUserInfoName, bearerUserInfoPhone:
@@ -159,10 +176,18 @@ func (s *Store) bearerUserInfoClient(client oauth.Client) bool {
 		client.Workload != nil || client.DeviceAuthorization {
 		return false
 	}
-	if s.bearerUserInfo == bearerUserInfoPublic || s.bearerUserInfo == bearerUserInfoPublicEmail || s.bearerUserInfo == bearerUserInfoPublicName {
-		return s.config.PublicClients && policy.PublicClients && policy.PublicOIDC &&
-			client.Public && client.AuthenticationMethod == "none" && client.SubjectRegistration == nil &&
-			(slices.Equal(client.Scopes, []string{"openid"}) || s.bearerUserInfo.matchesClaimScopes(client.Scopes))
+	if s.bearerUserInfo == bearerUserInfoPublic || s.bearerUserInfo == bearerUserInfoPublicEmail || s.bearerUserInfo == bearerUserInfoPublicName || s.bearerUserInfo == bearerUserInfoPublicPairwise {
+		if !s.config.PublicClients || !policy.PublicClients || !policy.PublicOIDC || !client.Public || client.AuthenticationMethod != "none" {
+			return false
+		}
+		if !slices.Equal(client.Scopes, []string{"openid"}) && !s.bearerUserInfo.matchesClaimScopes(client.Scopes) {
+			return false
+		}
+		if client.SubjectRegistration == nil {
+			return true
+		}
+		return s.bearerUserInfo == bearerUserInfoPublicPairwise && client.SubjectRegistration.SubjectType() == "pairwise" &&
+			slices.Contains(policy.PublicPairwiseRegistrations, *client.SubjectRegistration)
 	}
 	if !policy.ConfidentialOIDC || client.Public || client.AuthenticationMethod != "client_secret_basic" {
 		return false

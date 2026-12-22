@@ -8,7 +8,9 @@
   bearer method. The session-access verifier refuses, since its tokens do not
   come from that authorization server.
 - `ResourceVerificationConfig.Validated` now rejects a non-canonical resource
-  origin (an uppercase host or an explicit `:443`).
+  origin (an uppercase host or an explicit `:443`). This applies to every
+  verifier built from it, including the session-access, user API key,
+  organization and membership verifiers, not only to RFC 9728 metadata.
 
 - Add explicit root public pairwise client metadata replacement, preserving the
   original subject registration, public none authentication and no-secret class.

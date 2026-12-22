@@ -1049,6 +1049,20 @@ native profile/contact and child UserInfo composition are unchanged prerequisite
 Old consent/code/access/refresh/UserInfo deny; fresh explicit consent/S256 grants
 only the new selected claims, with independently verified unchanged subject.
 
+For already-supported confidential account-claims clients, additionally select
+`Protocol.ManagedClients.ConfidentialOIDCClaimsUpdates` alongside
+`ConfidentialOIDCUpdates` and the existing exact `ConfidentialOIDCScopes`
+ceiling. Keep `Management.Public=false`, Basic authentication and the default
+subject. Complete scope replacements stay within that ceiling and must retain
+`openid`. Pairwise, device and public-client claims remain excluded, and the
+update selection alone does not admit a claims change. The original Basic
+secret generation is preserved; no secret is issued or revealed on update
+or retry. Old access, refresh and UserInfo deny after the update.
+Fresh explicit consent/S256 with the original Basic credential grants only the
+new scopes, under the same subject. Exact retry returns metadata of the
+original replacement. `TestNativeConfidentialClaimsUpdateOriginalBasicAndFreshConsent`
+covers this with no new schema.
+
 Both operation selectors default to false and do not change retained native
 preparation identity. Reuse installed client/rotation/update/signing plus the
 selected public or pairwise history. Existing `ClientUpdateMigrationSource` may

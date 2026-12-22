@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add RFC 9728 protected-resource metadata. `ResourceVerificationConfig` and
+  `ResourceVerifier` project `ProtectedResourceMetadata` from the same validated
+  policy that access-token verification enforces: exact resource origin, issuer,
+  sorted scope catalog and the Authorization header bearer method.
+
 - Add explicit root public pairwise client metadata replacement, preserving the
   original subject registration, public none authentication and no-secret class.
   Matching native persistence remains a separately selected consumer profile.

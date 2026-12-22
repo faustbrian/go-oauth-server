@@ -2,8 +2,8 @@
 
 This finite M30 profile is a direct, in-process resource consumer. It is not
 whole M30 completion, generic resource authorization, JWT/JWKS verification,
-remote introspection, protected-resource metadata, HTTP routing or reference
-composition. Existing `Service`, `Store` and RFC7662 introspection behavior are
+remote introspection, HTTP routing or reference composition. Its RFC 9728
+metadata projection is described below. Existing `Service`, `Store` and RFC7662 introspection behavior are
 unchanged. In particular, `IntrospectResult.Active` can describe a refresh token
 and must never be used as an access principal.
 
@@ -34,6 +34,18 @@ the reader accepts only token custody. The genuine consumer in
 [`resource_integration_test.go`](../postgres/resource_integration_test.go) uses
 actual registration, verification, password signin, confidential-client consent,
 code/S256 exchange and an independent scope-bound resource read.
+
+## Protected-resource metadata
+
+`ResourceVerifier.ProtectedResourceMetadata` returns the RFC 9728 document of
+the verifier's frozen policy, and `ResourceVerificationConfig` offers the same
+projection before construction. `resource` is the exact configured resource
+origin, `authorization_servers` is the configured issuer, `scopes_supported` is
+the sorted OAuth-only scope catalog that `Verify` enforces, and
+`bearer_methods_supported` is `header`. Both origins carry no path, so the
+well-known location is unambiguous. Nothing is derived from a request host, and
+no token or storage is read. Serving the document over HTTP is a separate
+transport selection.
 
 ## Admission and result custody
 

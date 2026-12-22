@@ -57,11 +57,14 @@ request into its RFC 6750 challenge without IO. Pass `ErrMissingResourceToken`
 when no bearer token was presented (401 with no error code), or the error
 `Verify` returned: `ErrInvalidResourceToken` gives 401 with
 `error="invalid_token"`, and `ErrInvalidScope` gives 403 with
-`error="insufficient_scope"` and the demanded scope when it is in the catalog.
-Each challenge leads with `resource_metadata` naming this verifier's RFC 9728
-document (RFC 9728 section 5), so clients can discover the authorization
-server. Unavailable and context failures return false: answer them as
-unavailable, without a challenge. The session-access verifier's challenges are
+`error="insufficient_scope"` and the demanded scope. Each challenge leads with
+`resource_metadata` naming this verifier's RFC 9728 document (RFC 9728 section
+5), so clients can discover the authorization server; emit challenges only
+from a resource that serves that document. The demanded scope must be in the
+verifier's catalog: a demand outside it is a resource misconfiguration and
+returns false, as do unavailable and context failures. Answer those as
+unavailable, without a challenge. Malformed requests (400 `invalid_request`)
+are the transport's decision. The session-access verifier's challenges are
 plain Bearer, because it publishes no document.
 
 ## Admission and result custody

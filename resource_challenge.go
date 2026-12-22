@@ -33,13 +33,23 @@ type ResourceChallenge struct {
 //   - ErrMissingResourceToken: 401 with no error code.
 //   - ErrInvalidResourceToken: 401 with error="invalid_token".
 //   - ErrInvalidScope: 403 with error="insufficient_scope" and the demanded
-//     scope, when it is in the verifier's catalog; otherwise no scope.
+//     scope.
 //
-// Any other error, including unavailability and context errors, returns false:
-// the request failed for a reason the client cannot fix by authenticating,
-// and the caller answers it as unavailable without a challenge.
+// demanded must be a scope in the verifier's catalog. A demand outside it is
+// a resource misconfiguration, not a client error, so it returns false
+// rather than 403. Any other error, including unavailability and context
+// errors, also returns false: the client cannot fix it by authenticating, and
+// the caller answers it as unavailable without a challenge. Malformed requests
+// (400 invalid_request) are the transport's decision and never reach here.
+// Emit these challenges only from a resource that serves this verifier's RFC
+// 9728 document at the path resource_metadata names.
 func (v *ResourceVerifier) ResourceChallenge(err error, demanded string) (ResourceChallenge, bool) {
 	if v == nil {
+		return ResourceChallenge{}, false
+	}
+	// A resource only demands scopes it enforces; anything else is its own
+	// misconfiguration and must not be answered as a client challenge.
+	if !v.config.Scopes.Contains(demanded) {
 		return ResourceChallenge{}, false
 	}
 	var status int
@@ -50,13 +60,9 @@ func (v *ResourceVerifier) ResourceChallenge(err error, demanded string) (Resour
 	case errors.Is(err, ErrInvalidResourceToken):
 		status, params = 401, []string{`error="invalid_token"`}
 	case errors.Is(err, ErrInvalidScope):
-		status, params = 403, []string{`error="insufficient_scope"`}
-		// Only a catalog scope is echoed: catalog values are validated tokens
-		// that need no quoting, and an arbitrary request value is never copied
-		// into the header.
-		if v.config.Scopes.Contains(demanded) && !strings.ContainsAny(demanded, "\"\\") {
-			params = append(params, `scope="`+demanded+`"`)
-		}
+		// demanded is a catalog scope: a validated token that needs no
+		// quoting, never an arbitrary request value.
+		status, params = 403, []string{`error="insufficient_scope"`, `scope="` + demanded + `"`}
 	default:
 		return ResourceChallenge{}, false
 	}

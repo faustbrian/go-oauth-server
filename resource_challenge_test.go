@@ -25,8 +25,6 @@ func TestResourceChallengeMapsFailuresWithResourceMetadata(t *testing.T) {
 		"invalid token": {oauth.ErrInvalidResourceToken, "identity:read", oauth.ResourceChallenge{Status: 401, WWWAuthenticate: "Bearer " + metadata + `, error="invalid_token"`}},
 		"insufficient scope": {oauth.ErrInvalidScope, "identity:write", oauth.ResourceChallenge{Status: 403,
 			WWWAuthenticate: "Bearer " + metadata + `, error="insufficient_scope", scope="identity:write"`}},
-		"scope outside catalog": {oauth.ErrInvalidScope, `admin" injected="x`, oauth.ResourceChallenge{Status: 403,
-			WWWAuthenticate: "Bearer " + metadata + `, error="insufficient_scope"`}},
 	} {
 		got, ok := verifier.ResourceChallenge(row.err, row.demanded)
 		if !ok || got != row.want {
@@ -43,6 +41,15 @@ func TestResourceChallengeMapsFailuresWithResourceMetadata(t *testing.T) {
 	} {
 		if got, ok := verifier.ResourceChallenge(failure, "identity:read"); ok || got != (oauth.ResourceChallenge{}) {
 			t.Fatal("non-authentication failure produced a challenge", name, got)
+		}
+	}
+	// A demand outside the catalog is the resource's misconfiguration, never a
+	// client challenge, whatever the verification error was.
+	for _, failure := range []error{oauth.ErrInvalidScope, oauth.ErrInvalidResourceToken, oauth.ErrMissingResourceToken} {
+		for _, demanded := range []string{"identity:admin", `admin" injected="x`, ""} {
+			if got, ok := verifier.ResourceChallenge(failure, demanded); ok || got != (oauth.ResourceChallenge{}) {
+				t.Fatal("out-of-catalog demand produced a challenge", failure, demanded, got)
+			}
 		}
 	}
 	var nilVerifier *oauth.ResourceVerifier

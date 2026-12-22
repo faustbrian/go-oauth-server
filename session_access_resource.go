@@ -24,7 +24,15 @@ func NewSessionAccessResourceVerifier(c ResourceVerificationConfig, r SessionAcc
 	if nilDependency(r) {
 		return nil, ErrInvalidRequest
 	}
-	return newResourceVerifier(c, sessionAccessResourceAdapter{reader: r}, maximumCompactJWTBytes)
+	v, err := newResourceVerifier(c, sessionAccessResourceAdapter{reader: r}, maximumCompactJWTBytes)
+	if err != nil {
+		return nil, err
+	}
+	// Session access tokens come from the private exchange, not from the
+	// configured authorization server, so this verifier publishes no RFC 9728
+	// metadata that would send clients there.
+	v.privateSessionAccess = true
+	return v, nil
 }
 
 // NewSessionAccessHumanMembershipResourceVerifier selects the private session

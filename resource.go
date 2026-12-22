@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -36,8 +37,11 @@ type ResourceVerificationConfig struct {
 }
 
 // Validated checks the finite trusted policy without IO or authority claims.
+// Resource must already be the canonical origin: a lowercase host and no
+// default :443 port, so published metadata and audience checks use one exact
+// byte string.
 func (c ResourceVerificationConfig) Validated() (ResourceVerificationConfig, error) {
-	if !validOrigin(c.Issuer.String()) || !identifier(c.Environment) || !identifier(string(c.TenantID)) || !identifier(c.ClientID) || c.ClientVersion == 0 || c.ClientVersion == ^uint64(0) || !validOrigin(c.Resource) || len(c.Scopes.values) == 0 || hasExtensionScope(c.Scopes.values) || nilDependency(c.Clock) || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || !c.Cache.valid(c.MaximumDuration) {
+	if !canonicalOrigin(c.Resource) || !validOrigin(c.Issuer.String()) || !identifier(c.Environment) || !identifier(string(c.TenantID)) || !identifier(c.ClientID) || c.ClientVersion == 0 || c.ClientVersion == ^uint64(0) || !validOrigin(c.Resource) || len(c.Scopes.values) == 0 || hasExtensionScope(c.Scopes.values) || nilDependency(c.Clock) || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || !c.Cache.valid(c.MaximumDuration) {
 		return ResourceVerificationConfig{}, ErrInvalidRequest
 	}
 	return c, nil
@@ -88,10 +92,11 @@ type ResourceAccessReader interface {
 // ResourceVerifier freezes policy and composition independently of protocol
 // Service and RFC7662 metadata disclosure. It owns no pool or background work.
 type ResourceVerifier struct {
-	config    ResourceVerificationConfig
-	reader    ResourceAccessReader
-	cache     *resourceDecisionCache[ResourcePrincipal]
-	wireLimit int
+	config               ResourceVerificationConfig
+	reader               ResourceAccessReader
+	cache                *resourceDecisionCache[ResourcePrincipal]
+	wireLimit            int
+	privateSessionAccess bool
 }
 
 func (*ResourceVerifier) Format(f fmt.State, _ rune) {
@@ -244,4 +249,11 @@ func (v *ResourceVerifier) Verify(ctx context.Context, r ResourceVerifyRequest) 
 		return out, ctx.Err()
 	}
 	return principal, nil
+}
+
+// canonicalOrigin reports an HTTPS origin whose host is lowercase and which
+// omits the default port, the form RFC 9728 metadata and audiences compare.
+func canonicalOrigin(value string) bool {
+	u, err := url.Parse(value)
+	return err == nil && validOrigin(value) && u.Host == strings.ToLower(u.Host) && u.Port() != "443"
 }

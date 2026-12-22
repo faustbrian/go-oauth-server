@@ -38,14 +38,17 @@ code/S256 exchange and an independent scope-bound resource read.
 ## Protected-resource metadata
 
 `ResourceVerifier.ProtectedResourceMetadata` returns the RFC 9728 document of
-the verifier's frozen policy, and `ResourceVerificationConfig` offers the same
-projection before construction. `resource` is the exact configured resource
+the verifier's frozen policy. The verifier accepts access tokens of one
+configured client from the configured authorization server, so the document
+describes that single-client resource: `resource` is the canonical resource
 origin, `authorization_servers` is the configured issuer, `scopes_supported` is
 the sorted OAuth-only scope catalog that `Verify` enforces, and
-`bearer_methods_supported` is `header`. Both origins carry no path, so the
-well-known location is unambiguous. Nothing is derived from a request host, and
-no token or storage is read. Serving the document over HTTP is a separate
-transport selection.
+`bearer_methods_supported` is `header`. A resource must already be canonical
+(lowercase host, no `:443`), and both origins carry no path, so the well-known
+location is unambiguous. Nothing is derived from a request host, and no token
+or storage is read. The private session-access verifier refuses with
+`ErrInvalidRequest`, because its tokens do not come from that authorization
+server. Serving the document over HTTP is a separate transport selection.
 
 ## Admission and result custody
 

@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-- Add RFC 9728 protected-resource metadata. `ResourceVerificationConfig` and
-  `ResourceVerifier` project `ProtectedResourceMetadata` from the same validated
-  policy that access-token verification enforces: exact resource origin, issuer,
-  sorted scope catalog and the Authorization header bearer method.
+- Add RFC 9728 protected-resource metadata. `ResourceVerifier` projects
+  `ProtectedResourceMetadata` from the single-client policy it enforces: exact
+  resource origin, issuer, sorted scope catalog and the Authorization header
+  bearer method. The session-access verifier refuses, since its tokens do not
+  come from that authorization server.
+- `ResourceVerificationConfig.Validated` now rejects a non-canonical resource
+  origin (an uppercase host or an explicit `:443`).
 
 - Add explicit root public pairwise client metadata replacement, preserving the
   original subject registration, public none authentication and no-secret class.

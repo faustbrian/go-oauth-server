@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require `github.com/faustbrian/go-identifier/v3` v3.0.0 instead of v2. The
+  public API is unchanged.
+
 - Add explicitly selected public pairwise bearer-only UserInfo through the
   original locator and subject owners, retaining secretless current authority
   and leaving existing public/default and confidential selectors unchanged.

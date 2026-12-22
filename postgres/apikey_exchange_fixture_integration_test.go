@@ -14,7 +14,7 @@ import (
 	proofauth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	"github.com/faustbrian/go-clock"
-	"github.com/faustbrian/go-identifier/v2"
+	"github.com/faustbrian/go-identifier/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/apikey"
 	apikeypg "github.com/faustbrian/go-identity/apikey/postgres"

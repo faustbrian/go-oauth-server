@@ -50,6 +50,20 @@ or storage is read. The private session-access verifier refuses with
 `ErrInvalidRequest`, because its tokens do not come from that authorization
 server. Serving the document over HTTP is a separate transport selection.
 
+## Bearer challenges
+
+`ResourceVerifier.ResourceChallenge(err, demanded)` turns a failed protected
+request into its RFC 6750 challenge without IO. Pass `ErrMissingResourceToken`
+when no bearer token was presented (401 with no error code), or the error
+`Verify` returned: `ErrInvalidResourceToken` gives 401 with
+`error="invalid_token"`, and `ErrInvalidScope` gives 403 with
+`error="insufficient_scope"` and the demanded scope when it is in the catalog.
+Each challenge leads with `resource_metadata` naming this verifier's RFC 9728
+document (RFC 9728 section 5), so clients can discover the authorization
+server. Unavailable and context failures return false: answer them as
+unavailable, without a challenge. The session-access verifier's challenges are
+plain Bearer, because it publishes no document.
+
 ## Admission and result custody
 
 Native lookup accepts only the actual access-artifact kind. The persisted

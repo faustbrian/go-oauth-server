@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `ResourceVerifier.ResourceChallenge` and `ErrMissingResourceToken`. A
+  failed protected request maps to its RFC 6750 Bearer challenge (401 for a
+  missing or invalid token, 403 with the demanded catalog scope for
+  insufficient scope) carrying the RFC 9728 `resource_metadata` pointer from
+  the verifier's own canonical resource. Unavailable and context failures get
+  no challenge. The session-access verifier's challenges omit the pointer.
+
 - Add RFC 9728 protected-resource metadata. `ResourceVerifier` projects
   `ProtectedResourceMetadata` from the single-client policy it enforces: exact
   resource origin, issuer, sorted scope catalog and the Authorization header

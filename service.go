@@ -895,7 +895,7 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 		if !selected {
 			return out, ErrUnsupportedGrant
 		}
-		if !validExchangeRequest(request, client, s.config.APIKeyExchange) {
+		if !validExchangeRequest(request, client, s.config.APIKeyExchange, s.config.AccessFormat) {
 			return out, ErrInvalidRequest
 		}
 		if request.Scopes != nil {

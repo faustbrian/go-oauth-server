@@ -125,7 +125,7 @@ func (p WorkloadExchangePolicy) validated(c Config) (WorkloadExchangePolicy, err
 	return p, nil
 }
 
-func validExchangeRequest(r TokenRequest, client Client, apiKeyPolicy *APIKeyExchangePolicy) bool {
+func validExchangeRequest(r TokenRequest, client Client, apiKeyPolicy *APIKeyExchangePolicy, format AccessFormat) bool {
 	if r.CommandID != "" {
 		if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil {
 			return false
@@ -137,6 +137,10 @@ func validExchangeRequest(r TokenRequest, client Client, apiKeyPolicy *APIKeyExc
 	}
 	sourceTypeAllowed := r.SubjectTokenType == AccessTokenType || client.APIKeyExchange && r.SubjectTokenType == APIKeyTokenType
 	if !sourceTypeAllowed || !validExchangeSubjectSyntaxForPolicy(r.SubjectToken, r.SubjectTokenType, apiKeyPolicy) {
+		return false
+	}
+	// An access subject follows the profile: a compact JWT only with JWT access.
+	if r.SubjectTokenType == AccessTokenType && !(Config{AccessFormat: format}).accessBearer(r.SubjectToken) {
 		return false
 	}
 	requestedTypeAllowed := r.RequestedTokenType == "" || r.RequestedTokenType == AccessTokenType
@@ -158,7 +162,9 @@ func validExchangeSubjectSyntaxForPolicy(wire, tokenType string, policy *APIKeyE
 func validExchangeSubjectSyntax(wire, tokenType string) bool {
 	switch tokenType {
 	case AccessTokenType:
-		return opaque32(wire)
+		// Syntax only; validExchangeRequest admits the JWT form only in the
+		// JWT access profile.
+		return opaque32(wire) || compactAccessSyntax(wire)
 	case APIKeyTokenType:
 		_, err := apikey.ParseSecret(wire)
 		return err == nil

@@ -16,7 +16,7 @@ func TestPublicPairwiseBearerUserInfoRequiresExactRegisteredPublicAuthority(t *t
 		t.Run(variant, func(t *testing.T) {
 			candidate := client
 			grant := []string{"openid"}
-			store := Store{bearerUserInfo: profile, config: Config{PublicClients: true, Protocol: oauth.Config{ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, PublicClients: true, PublicOIDC: true, PublicPairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}, ConfidentialOIDC: true, PairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}}}}}
+			store := Store{bearerUserInfo: profile, config: Config{PublicClients: true, Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, PublicClients: true, PublicOIDC: true, PublicPairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}, ConfidentialOIDC: true, PairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}}}}}
 			switch variant {
 			case "default-public":
 				candidate.SubjectRegistration = nil

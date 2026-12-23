@@ -26,7 +26,7 @@ func TestManagedWorkloadRegistrationRetainsExactScalarBinding(t *testing.T) {
 	scopes, _ := oauth.NewScopeCatalog([]string{"identity:read", "identity:write"})
 	selected, _ := oauth.NewWorkload("tenant", "worker", 30*time.Second)
 	p := &oauth.ManagedClientPolicy{Owner: owner, TenantID: "tenant", Scopes: scopes, Workloads: []*oauth.Workload{selected}}
-	s := &Store{config: Config{Protocol: oauth.Config{Resource: c.Resource, ManagedClients: p}}}
+	s := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Resource: c.Resource, ManagedClients: p}}}
 	if !s.managedMetadata(decoded) {
 		t.Fatal("selected restored machine metadata denied")
 	}

@@ -22,7 +22,7 @@ func TestPhoneBearerGrantRequiresSelectedBasicClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	scopes := []string{"openid", "phone"}
-	s := Store{bearerUserInfo: bearerUserInfoPhone, config: Config{Protocol: oauth.Config{
+	s := Store{bearerUserInfo: bearerUserInfoPhone, config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, ConfidentialOIDCScopes: scopes},
 	}}}
 	client := oauth.Client{ID: "managed-client", AuthenticationMethod: "client_secret_basic", Scopes: scopes}

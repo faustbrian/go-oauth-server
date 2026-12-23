@@ -11,14 +11,14 @@ import (
 )
 
 func TestBearerUserInfoDefaultDeniesWithoutDatabase(t *testing.T) {
-	store := &Store{config: Config{Protocol: oauth.Config{MaximumDuration: time.Second}}}
+	store := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, MaximumDuration: time.Second}}}
 	if out, err := store.UserInfoByBearer(context.Background(), oauth.UserInfoBearerRequest{AccessToken: "not-a-token"}); !errors.Is(err, oauth.ErrAccessDenied) || out.ClientID != "" {
 		t.Fatal("default native profile must deny bearer-only reads without consulting SQL", err)
 	}
 }
 
 func TestBearerUserInfoPreservesCancellationAndRejectsMalformedBearer(t *testing.T) {
-	store := &Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{Clock: clock.System{}, MaximumDuration: time.Second}}}
+	store := &Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clock: clock.System{}, MaximumDuration: time.Second}}}
 	if out, err := store.UserInfoByBearer(context.Background(), oauth.UserInfoBearerRequest{AccessToken: "not-a-token"}); !errors.Is(err, oauth.ErrAccessDenied) || out.ClientID != "" {
 		t.Fatal("malformed bearer reached SQL or returned authority", err)
 	}
@@ -32,7 +32,7 @@ func TestBearerUserInfoPreservesCancellationAndRejectsMalformedBearer(t *testing
 func TestBearerUserInfoSelectsOnlyManagedConfidentialDefaultOpenID(t *testing.T) {
 	owner, _ := oauth.NewPlatformOwner("platform")
 	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Resource: "https://api.example", Redirects: []string{"https://client.example/cb"}, Scopes: []string{"openid"}}
-	store := &Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true}}}}
+	store := &Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true}}}}
 	for _, variant := range []string{"selected", "disabled", "static", "public", "device", "resource", "additional-claims", "pairwise", "workload"} {
 		t.Run(variant, func(t *testing.T) {
 			candidate := client
@@ -96,7 +96,7 @@ func TestPublicBearerUserInfoRequiresManagedSecretlessDefaultOpenID(t *testing.T
 		{name: "nonminimal grant", grant: []string{"email", "openid"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := Store{bearerUserInfo: bearerUserInfoPublic, config: Config{PublicClients: true, Protocol: oauth.Config{
+			store := Store{bearerUserInfo: bearerUserInfoPublic, config: Config{PublicClients: true, Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 				ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, PublicClients: true, PublicOIDC: true, ConfidentialOIDC: true},
 			}}}
 			candidate := client
@@ -151,7 +151,7 @@ func TestPublicEmailBearerUserInfoRequiresSelectedPublicRegistrationAndGrant(t *
 		{name: "email and profile grant", grant: []string{"email", "openid", "profile"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := Store{bearerUserInfo: bearerUserInfoPublicEmail, config: Config{PublicClients: true, Protocol: oauth.Config{
+			store := Store{bearerUserInfo: bearerUserInfoPublicEmail, config: Config{PublicClients: true, Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 				ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, PublicClients: true, PublicOIDC: true, PublicOIDCScopes: email, ConfidentialOIDC: true, ConfidentialOIDCScopes: email},
 			}}}
 			client := base
@@ -178,7 +178,7 @@ func TestPairwiseBearerUserInfoRequiresTheExactTrustedRegistration(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{
+	base := Store{bearerUserInfo: bearerUserInfoDefault, config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, PairwiseRegistrations: []oauth.OIDCSubjectRegistration{registered}},
 	}}}
 	selected := base
@@ -216,7 +216,7 @@ func TestEmailBearerUserInfoRequiresTheSelectedRegistrationAndGrant(t *testing.T
 	base := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1,
 		AuthenticationMethod: "client_secret_basic", Resource: "https://api.example",
 		Redirects: []string{"https://client.example/cb"}, Scopes: email}
-	selected := Store{bearerUserInfo: bearerUserInfoEmail, config: Config{Protocol: oauth.Config{
+	selected := Store{bearerUserInfo: bearerUserInfoEmail, config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, ConfidentialOIDCScopes: email},
 	}}}
 	for _, tc := range []struct {
@@ -259,7 +259,7 @@ func TestProfileBearerUserInfoRequiresTheSelectedRegistrationAndGrant(t *testing
 	openid := []string{"openid"}
 	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1,
 		AuthenticationMethod: "client_secret_basic", Resource: "https://api.example", Scopes: scopes}
-	store := Store{bearerUserInfo: bearerUserInfoName, config: Config{Protocol: oauth.Config{
+	store := Store{bearerUserInfo: bearerUserInfoName, config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 		ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, ConfidentialOIDC: true, ConfidentialOIDCScopes: scopes},
 	}}}
 	for _, tc := range []struct {
@@ -329,7 +329,7 @@ func TestPublicProfileBearerUserInfoRequiresSelectedPublicRegistrationAndGrant(t
 		{name: "profile without openid", grant: []string{"profile"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := Store{bearerUserInfo: bearerUserInfoPublicName, config: Config{PublicClients: true, Protocol: oauth.Config{
+			store := Store{bearerUserInfo: bearerUserInfoPublicName, config: Config{PublicClients: true, Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque,
 				ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, PublicClients: true, PublicOIDC: true, PublicOIDCScopes: profile},
 			}}}
 			client := base

@@ -21,7 +21,7 @@ func publicRegistryFixture(t *testing.T) (*Store, oauth.Client) {
 		t.Fatal(err)
 	}
 	client := oauth.Client{ID: "managed.abcdefghijklmnopqrstuw", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Resource: "https://api.example", Redirects: []string{"https://client.example/cb"}, Scopes: []string{"identity:read", "identity:write"}}
-	store := &Store{config: Config{Protocol: oauth.Config{MaximumDuration: time.Second, Resource: client.Resource, ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, TenantID: "tenant", Redirects: client.Redirects, Scopes: scopes}}}}
+	store := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, MaximumDuration: time.Second, Resource: client.Resource, ManagedClients: &oauth.ManagedClientPolicy{Owner: owner, TenantID: "tenant", Redirects: client.Redirects, Scopes: scopes}}}}
 	return store, client
 }
 

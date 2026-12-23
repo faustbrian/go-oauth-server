@@ -40,7 +40,7 @@ func nativeAuthorizationPreloginRecord(t *testing.T) (*Store, oauth.Authorizatio
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &Store{config: Config{PolicyID: "policy", Coordinator: kernel.CoordinatorConfig{AdmissionPolicy: &kernel.CommandQueryPolicy{PolicyVersion: 1}}, Protocol: oauth.Config{Issuer: issuer, Environment: "test", Clock: clock.System{}, MaximumDuration: time.Second, ManagedClients: &oauth.ManagedClientPolicy{TenantID: "tenant"}}}, prelogin: &authorizationPreloginProfile{key: key, keys: []session.DigestKey{key}, activeVersion: 1}}
+	store := &Store{config: Config{PolicyID: "policy", Coordinator: kernel.CoordinatorConfig{AdmissionPolicy: &kernel.CommandQueryPolicy{PolicyVersion: 1}}, Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "test", Clock: clock.System{}, MaximumDuration: time.Second, ManagedClients: &oauth.ManagedClientPolicy{TenantID: "tenant"}}}, prelogin: &authorizationPreloginProfile{key: key, keys: []session.DigestKey{key}, activeVersion: 1}}
 	bound := oauth.AuthorizationContextBindings{TenantID: "tenant", FlowID: binding.ID, Scope: scope, Request: request, IssuedAt: binding.IssuedAt.Truncate(time.Second), ExpiresAt: binding.ExpiresAt.Truncate(time.Second)}
 	return store, bound, flow, cookie, issued.Add(time.Second)
 }

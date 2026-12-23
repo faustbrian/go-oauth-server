@@ -152,7 +152,7 @@ func nativeService(t *testing.T, pool *database.Pool) (*oauth.Service, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol := oauth.Config{Issuer: issuer, Environment: "si09-consumer", Resource: client.Resource, Scopes: scopes, Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true, Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
+	protocol := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "si09-consumer", Resource: client.Resource, Scopes: scopes, Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true, Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
 	protocol.Discovery = oauth.DiscoveryConfig{Enabled: true, TokenEndpoint: origin + "/oauth2/token", RevocationEndpoint: origin + "/oauth2/revoke", IntrospectionEndpoint: origin + "/oauth2/introspect"}
 	config := oauthpostgres.Config{
 		Schema: "oauth_store", Protocol: protocol,

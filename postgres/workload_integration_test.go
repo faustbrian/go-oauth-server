@@ -162,7 +162,7 @@ func workloadFixture(t *testing.T, faults ...*oauthCommitFault) workloadNativeFi
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol := oauth.Config{Issuer: issuer, Environment: "native-test", Resource: client.Resource, Scopes: scopes, Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true, Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
+	protocol := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "native-test", Resource: client.Resource, Scopes: scopes, Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, OwningClientIntrospection: true, Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
 	snapshot, err := authorization.NewSnapshot(9, authorization.DenyOverrides, authorization.PolicyDefinition{ID: "workload-consumer", Revision: 9, Evaluator: workloadPolicy{}})
 	if err != nil {
 		t.Fatal(err)

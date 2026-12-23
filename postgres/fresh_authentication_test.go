@@ -17,7 +17,7 @@ func TestAuthenticationPolicyOwnsCallbackClientAndRequest(t *testing.T) {
 	}
 	registration, _ := oauth.NewOIDCSubjectRegistration("pairwise", "client.example", "subjects", 1)
 	client := oauth.Client{ID: "client", Owner: owner, Version: 1, AuthenticationMethod: "none", Public: true, Redirects: []string{"https://client.example/cb"}, Resource: "https://api.example", Scopes: []string{"openid"}, SubjectRegistration: &registration}
-	store := &Store{config: Config{Protocol: oauth.Config{Clients: []oauth.Client{client}}}}
+	store := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clients: []oauth.Client{client}}}}
 	age := uint32(0)
 	request := oauth.AuthorizationRequest{ClientID: client.ID, MaxAge: &age, Scopes: []string{"openid"}}
 	_, err = store.authenticationPolicy(context.Background(), func(_ context.Context, in oauth.OIDCAuthorizationInput) (oauth.OIDCAuthorizationProjection, error) {

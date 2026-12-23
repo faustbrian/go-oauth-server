@@ -12,7 +12,7 @@ func TestLogoutMetadataSurvivesNativeRegistrationAndIndependentCeiling(t *testin
 	owner, _ := oauth.NewPlatformOwner("platform")
 	scopes, _ := oauth.NewScopeCatalog([]string{"identity:read"})
 	policy := &oauth.ManagedClientPolicy{Owner: owner, TenantID: "tenant", Redirects: []string{"https://client.example/cb"}, PostLogoutRedirects: []string{"https://client.example/out"}, Scopes: scopes}
-	s := &Store{config: Config{Protocol: oauth.Config{ManagedClients: policy, Resource: "https://api.example"}}}
+	s := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, ManagedClients: policy, Resource: "https://api.example"}}}
 	c := oauth.Client{ID: "managed.client", Owner: owner, Version: 1, AuthenticationMethod: "client_secret_basic", Resource: s.config.Protocol.Resource, Redirects: policy.Redirects, PostLogoutRedirects: policy.PostLogoutRedirects, Scopes: scopes.Scopes()}
 	wire, err := json.Marshal(registrationWire(c))
 	if err != nil {

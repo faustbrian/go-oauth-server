@@ -22,7 +22,7 @@ func sessionAccessScopeFixture(t *testing.T) (*Store, grantRecord, []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &Store{identity: [32]byte{1}, config: Config{IntentKey: [32]byte{2}, PolicyID: "scope-policy", Protocol: oauth.Config{Issuer: issuer, Environment: "test"}}}
+	store := &Store{identity: [32]byte{1}, config: Config{IntentKey: [32]byte{2}, PolicyID: "scope-policy", Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "test"}}}
 	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
 	remember, err := session.ResolveRememberPolicy(session.BrowserSession, session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: time.Hour, RefreshAfter: time.Minute, FreshFor: 15 * time.Minute})
 	if err != nil {

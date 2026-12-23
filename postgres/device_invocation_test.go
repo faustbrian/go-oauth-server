@@ -34,7 +34,7 @@ func TestNativeDeviceInvocationOnlyDeliversAcknowledgedFreshOutput(t *testing.T)
 			{"pending", identity.CommitOutcomeInProgress, true, false},
 		} {
 			t.Run(action.name+"/"+state.name, func(t *testing.T) {
-				s := &Store{config: Config{Protocol: oauth.Config{Clock: deviceInvocationClock{now}}}}
+				s := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clock: deviceInvocationClock{now}}}}
 				p := &phase{store: s, applied: state.applied, output: preparedOutput{
 					DeviceCodes: &devicePreparation{Wire: wire, UserCode: "BCDF-GHJK"},
 					Artifacts: []generatedArtifact{
@@ -78,7 +78,7 @@ func TestNativeDeviceInvocationOnlyDeliversAcknowledgedFreshOutput(t *testing.T)
 func TestNativeDeviceInvocationCannotDeliverExpiredDeviceCodes(t *testing.T) {
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	for _, expiry := range []time.Time{now.Add(-time.Microsecond), now} {
-		s := &Store{config: Config{Protocol: oauth.Config{Clock: deviceInvocationClock{now}}}}
+		s := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Clock: deviceInvocationClock{now}}}}
 		p := &phase{store: s, applied: true, output: preparedOutput{DeviceCodes: &devicePreparation{Wire: strings.Repeat("A", 43), UserCode: "BCDF-GHJK"}}}
 		in := deviceInvocation{mutation: deviceMutation{Action: oauth.DeviceIssue, After: deviceRecord{ExpiresAt: expiry}}}
 		out, err := p.deviceResult(in, oauth.DeviceResult{Completion: oauth.Completion{Outcome: identity.CommitOutcomeCommitted}})

@@ -12,7 +12,7 @@ func cursorReadFixture() (*Store, oauth.ClientReadExecution, string) {
 	owner, _ := oauth.NewPlatformOwner("platform")
 	scopes, _ := oauth.NewScopeCatalog([]string{"identity:read"})
 	policy := &oauth.ManagedClientPolicy{Owner: owner, TenantID: "tenant", Redirects: []string{"https://client.example/cb"}, Scopes: scopes}
-	s := &Store{config: Config{Protocol: oauth.Config{ManagedClients: policy}, IntentKey: [32]byte{1}}}
+	s := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, ManagedClients: policy}, IntentKey: [32]byte{1}}}
 	e := oauth.ClientReadExecution{Request: oauth.ClientReadRequest{Owner: owner, TenantID: "tenant", Limit: 1}}
 	return s, e, "managed.abcdefghijklmnopqrstuw"
 }

@@ -25,7 +25,7 @@ func organizationKeyedUnitFixture(t *testing.T) (*Store, oauth.Client, oauth.Tok
 		t.Fatal(err)
 	}
 	s := &Store{organizationAPIKeyID: "organization-a", modernKeyedExchange: true, config: Config{IntentKey: [32]byte{1},
-		Protocol: oauth.Config{APIKeyExchange: &oauth.APIKeyExchangePolicy{}, MaximumDuration: time.Second}, APIKeyExchange: &APIKeyExchangeConfig{
+		Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, APIKeyExchange: &oauth.APIKeyExchangePolicy{}, MaximumDuration: time.Second}, APIKeyExchange: &APIKeyExchangeConfig{
 			TenantID: "tenant-a", Configuration: configuration, Source: &apikeypg.Service{}, ClientPolicyNamespace: "client-authority"}}}
 	c := oauth.Client{ID: "basic-caller", Version: 1}
 	r := oauth.TokenRequest{SubjectTokenType: oauth.APIKeyTokenType, SubjectToken: "bounded-test-source", Resource: "https://resource.example", Scopes: []string{"identity:read"}, Network: "192.0.2.1"}

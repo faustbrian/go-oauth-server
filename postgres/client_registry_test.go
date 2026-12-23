@@ -65,7 +65,7 @@ func TestManagedPublicOIDCMetadataUsesSelectedRootScopeCeiling(t *testing.T) {
 			case "device":
 				client.DeviceAuthorization = true
 			}
-			store := &Store{config: Config{PublicClients: policy.PublicClients, Protocol: oauth.Config{Resource: client.Resource, ManagedClients: policy}}}
+			store := &Store{config: Config{PublicClients: policy.PublicClients, Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Resource: client.Resource, ManagedClients: policy}}}
 			wire, err := json.Marshal(registrationWire(client))
 			if err != nil {
 				t.Fatal(err)
@@ -99,7 +99,7 @@ func TestCurrentClientOwnsEveryStaticProjection(t *testing.T) {
 				client.Workload = workload
 			}
 			expectedScope := client.Scopes[0]
-			store := &Store{config: Config{Protocol: oauth.Config{MaximumDuration: time.Second, Clients: []oauth.Client{client}}}}
+			store := &Store{config: Config{Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, MaximumDuration: time.Second, Clients: []oauth.Client{client}}}}
 			first, err := store.CurrentClient(context.Background(), client.ID)
 			if err != nil {
 				t.Fatal(err)

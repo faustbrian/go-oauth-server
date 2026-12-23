@@ -494,7 +494,7 @@ func passwordFixtureWithSignupRecovery(t *testing.T, change bool, profileSchema 
 	other := clients[0]
 	other.ID = "other-public-web"
 	clients = append(clients, other)
-	protocol := oauth.Config{Issuer: issuer, Environment: "native-test", Resource: "https://resource.example", Scopes: scopes, Clients: clients, Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
+	protocol := oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "native-test", Resource: "https://resource.example", Scopes: scopes, Clients: clients, Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}
 	authorize, err := fixtureAuthorization()
 	if err != nil {
 		t.Fatal(err)

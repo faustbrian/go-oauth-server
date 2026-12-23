@@ -28,7 +28,8 @@ func (f AccessFormat) valid() bool { return f == AccessFormatOpaque || f == Acce
 
 const accessTokenPurpose compactPurpose = "at+jwt"
 
-// clientSubjectPrefix namespaces client subjects; user IDs never contain ':'.
+// clientSubjectPrefix namespaces client subjects. Every other subject must be
+// an identifier, which cannot contain ':', so the namespaces cannot collide.
 const clientSubjectPrefix = "client:"
 
 // ClientSubject is the RFC 9068 sub for an access token with no user, such as
@@ -36,10 +37,21 @@ const clientSubjectPrefix = "client:"
 // equal a user subject.
 func ClientSubject(clientID string) string { return clientSubjectPrefix + clientID }
 
+// validAccessSubject admits the namespaced subject of exactly the token's own
+// client, or an identifier (letters, digits, '-', '_', '.'). A user or
+// pairwise subject outside that alphabet is refused rather than escaped.
+func validAccessSubject(subject, clientID string) bool {
+	if strings.HasPrefix(subject, clientSubjectPrefix) {
+		return subject == ClientSubject(clientID)
+	}
+	return identifier(subject)
+}
+
 // AccessJWTClaims is the closed RFC 9068 claim set an issuer signs. Subject is
-// required (RFC 9068 section 2.2): the user ID for human grants, or
-// ClientSubject(client) for client_credentials and other grants with no user,
-// a namespaced value that cannot collide with a user ID. Audience is the
+// required (RFC 9068 section 2.2): the user's subject for the client (the
+// pairwise subject for a pairwise client, never the raw user ID), or
+// ClientSubject(ClientID) for grants with no user. Any other "client:" value
+// is refused, and every other subject must be an identifier. Audience is the
 // exact non-empty audience set.
 // JTI is the canonical opaque token identity the durable grant is keyed by.
 // IssuedAt and ExpiresAt are whole seconds.
@@ -66,7 +78,7 @@ type accessJWTWire struct {
 }
 
 func (c AccessJWTClaims) wire() (accessJWTWire, bool) {
-	if !validOrigin(c.Issuer.String()) || !visible(c.Subject, 160) || len(c.Audience) == 0 || len(c.Audience) > 8 ||
+	if !validOrigin(c.Issuer.String()) || !validAccessSubject(c.Subject, c.ClientID) || len(c.Audience) == 0 || len(c.Audience) > 8 ||
 		!identifier(c.ClientID) || !opaque32(c.JTI) || c.IssuedAt.IsZero() || c.ExpiresAt.IsZero() ||
 		c.IssuedAt.Nanosecond() != 0 || c.ExpiresAt.Nanosecond() != 0 || !c.IssuedAt.Before(c.ExpiresAt) || len(c.Scopes) > 64 {
 		return accessJWTWire{}, false

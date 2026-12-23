@@ -90,8 +90,8 @@ func TestAccessJWTSignsReservesAndVerifiesClosedClaims(t *testing.T) {
 		t.Fatal("verified claims alias caller memory")
 	}
 	workload := claims
-	workload.Subject = oauth.ClientSubject("machine")
-	if _, _, err := signer.SignAccessJWT(t.Context(), workload); err != nil || workload.Subject != "client:machine" {
+	workload.Subject = oauth.ClientSubject(workload.ClientID)
+	if _, _, err := signer.SignAccessJWT(t.Context(), workload); err != nil || workload.Subject != "client:web-client" {
 		t.Fatal("workload access JWT with the namespaced client subject", err)
 	}
 }
@@ -127,16 +127,20 @@ func TestAccessJWTRejectsOtherPurposesAndInvalidClaims(t *testing.T) {
 		t.Fatal("access JWT accepted as ID token")
 	}
 	for name, change := range map[string]func(*oauth.AccessJWTClaims){
-		"no subject":          func(c *oauth.AccessJWTClaims) { c.Subject = "" },
-		"no audience":         func(c *oauth.AccessJWTClaims) { c.Audience = nil },
-		"duplicate audience":  func(c *oauth.AccessJWTClaims) { c.Audience = []string{c.Audience[0], c.Audience[0]} },
-		"path audience":       func(c *oauth.AccessJWTClaims) { c.Audience = []string{"https://resource.example/api"} },
-		"opaque jti missing":  func(c *oauth.AccessJWTClaims) { c.JTI = "short" },
-		"fractional expiry":   func(c *oauth.AccessJWTClaims) { c.ExpiresAt = c.ExpiresAt.Add(time.Millisecond) },
-		"expiry before issue": func(c *oauth.AccessJWTClaims) { c.ExpiresAt = c.IssuedAt },
-		"unsorted scopes":     func(c *oauth.AccessJWTClaims) { c.Scopes = []string{"identity:write", "identity:read"} },
-		"bad client":          func(c *oauth.AccessJWTClaims) { c.ClientID = "" },
-		"expiry past signer":  func(c *oauth.AccessJWTClaims) { c.ExpiresAt = c.IssuedAt.Add(time.Hour) },
+		"no subject":           func(c *oauth.AccessJWTClaims) { c.Subject = "" },
+		"other client subject": func(c *oauth.AccessJWTClaims) { c.Subject = oauth.ClientSubject("other-client") },
+		"bare client prefix":   func(c *oauth.AccessJWTClaims) { c.Subject = "client:" },
+		"colon in subject":     func(c *oauth.AccessJWTClaims) { c.Subject = "user:1" },
+		"space in subject":     func(c *oauth.AccessJWTClaims) { c.Subject = "user 1" },
+		"no audience":          func(c *oauth.AccessJWTClaims) { c.Audience = nil },
+		"duplicate audience":   func(c *oauth.AccessJWTClaims) { c.Audience = []string{c.Audience[0], c.Audience[0]} },
+		"path audience":        func(c *oauth.AccessJWTClaims) { c.Audience = []string{"https://resource.example/api"} },
+		"opaque jti missing":   func(c *oauth.AccessJWTClaims) { c.JTI = "short" },
+		"fractional expiry":    func(c *oauth.AccessJWTClaims) { c.ExpiresAt = c.ExpiresAt.Add(time.Millisecond) },
+		"expiry before issue":  func(c *oauth.AccessJWTClaims) { c.ExpiresAt = c.IssuedAt },
+		"unsorted scopes":      func(c *oauth.AccessJWTClaims) { c.Scopes = []string{"identity:write", "identity:read"} },
+		"bad client":           func(c *oauth.AccessJWTClaims) { c.ClientID = "" },
+		"expiry past signer":   func(c *oauth.AccessJWTClaims) { c.ExpiresAt = c.IssuedAt.Add(time.Hour) },
 	} {
 		claims := accessJWTClaims(t, now)
 		change(&claims)

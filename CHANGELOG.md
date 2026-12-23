@@ -9,7 +9,9 @@
   key until the token expires, and verification rejects ID tokens and
   session-access JWTs but checks neither iss, aud nor exp; the consuming
   lookup compares those and reads the durable grant. `sub` is required;
-  `ClientSubject` gives grants without a user a namespaced subject. An
+  `ClientSubject` gives grants without a user a namespaced subject, any
+  other `client:` subject is refused, and every other subject must be an
+  identifier. An
   expiry past the signer's bound is refused before any key reservation.
   `DiscoveryConfig.JWKSURI` is required exactly for JWT access and is
   returned beside the metadata, never inside it: serve

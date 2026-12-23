@@ -28,8 +28,19 @@ func (f AccessFormat) valid() bool { return f == AccessFormatOpaque || f == Acce
 
 const accessTokenPurpose compactPurpose = "at+jwt"
 
+// clientSubjectPrefix namespaces client subjects; user IDs never contain ':'.
+const clientSubjectPrefix = "client:"
+
+// ClientSubject is the RFC 9068 sub for an access token with no user, such as
+// client_credentials: the client ID in its own namespace, so it can never
+// equal a user subject.
+func ClientSubject(clientID string) string { return clientSubjectPrefix + clientID }
+
 // AccessJWTClaims is the closed RFC 9068 claim set an issuer signs. Subject is
-// empty for workload access. Audience is the exact non-empty audience set.
+// required (RFC 9068 section 2.2): the user ID for human grants, or
+// ClientSubject(client) for client_credentials and other grants with no user,
+// a namespaced value that cannot collide with a user ID. Audience is the
+// exact non-empty audience set.
 // JTI is the canonical opaque token identity the durable grant is keyed by.
 // IssuedAt and ExpiresAt are whole seconds.
 type AccessJWTClaims struct {
@@ -45,7 +56,7 @@ type AccessJWTClaims struct {
 
 type accessJWTWire struct {
 	Iss      string   `json:"iss"`
-	Sub      string   `json:"sub,omitempty"`
+	Sub      string   `json:"sub"`
 	Aud      []string `json:"aud"`
 	ClientID string   `json:"client_id"`
 	Scope    string   `json:"scope,omitempty"`
@@ -55,7 +66,7 @@ type accessJWTWire struct {
 }
 
 func (c AccessJWTClaims) wire() (accessJWTWire, bool) {
-	if !validOrigin(c.Issuer.String()) || c.Subject != "" && !visible(c.Subject, 128) || len(c.Audience) == 0 || len(c.Audience) > 8 ||
+	if !validOrigin(c.Issuer.String()) || !visible(c.Subject, 160) || len(c.Audience) == 0 || len(c.Audience) > 8 ||
 		!identifier(c.ClientID) || !opaque32(c.JTI) || c.IssuedAt.IsZero() || c.ExpiresAt.IsZero() ||
 		c.IssuedAt.Nanosecond() != 0 || c.ExpiresAt.Nanosecond() != 0 || !c.IssuedAt.Before(c.ExpiresAt) || len(c.Scopes) > 64 {
 		return accessJWTWire{}, false
@@ -125,8 +136,10 @@ func (VerifiedAccessJWT) MarshalText() ([]byte, error) { return nil, ErrInvalidR
 
 // VerifyAccessJWT validates the at+jwt envelope, signature and current
 // signing-key eligibility, then strictly decodes the closed claim set. ID
-// tokens and session-access JWTs are rejected. It does not check expiry or
-// durable state; the consuming lookup does both against its own clock.
+// tokens and session-access JWTs are rejected. It checks neither iss, aud nor
+// exp against any expected value, nor durable state: the consuming lookup must
+// compare iss and aud with its own issuer and resource, exp with its clock,
+// and then read the durable grant by jti.
 func (s *SigningService) VerifyAccessJWT(ctx context.Context, wire string) (VerifiedAccessJWT, error) {
 	proof, err := s.verifyCompact(ctx, wire, accessTokenPurpose)
 	if err != nil {
@@ -155,4 +168,19 @@ func (s *SigningService) VerifyAccessJWT(ctx context.Context, wire string) (Veri
 		return VerifiedAccessJWT{}, ErrInvalidRequest
 	}
 	return VerifiedAccessJWT{claims: claims, kid: proof.kid, readStarted: proof.readStarted}, nil
+}
+
+// ParseAccessJWT copies an already issued access JWT into delivery custody. It
+// checks compact JWS syntax only and establishes no validity or authority:
+// native issuance uses it to deliver the token it signed and committed.
+func ParseAccessJWT(wire string) (Token, error) {
+	if len(wire) == 0 || len(wire) > maximumCompactJWTBytes || strings.Count(wire, ".") != 2 {
+		return Token{}, ErrInvalidRequest
+	}
+	for _, b := range []byte(wire) {
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b == '.') {
+			return Token{}, ErrInvalidRequest
+		}
+	}
+	return Token{state: &tokenState{wire: strings.Clone(wire)}}, nil
 }

@@ -140,6 +140,11 @@ type TokenScope struct {
 	Issuer                Issuer
 	Environment, ClientID string
 	Kind                  TokenKind
+	// Format is AccessFormatJWT for the durable identity (jti) of a JWT access
+	// token, which then digests in its own domain: the jti can never match an
+	// opaque access lookup. Zero or AccessFormatOpaque keeps the opaque domain;
+	// JWT is valid only with TokenAccess.
+	Format AccessFormat
 }
 
 // TokenDigest is a non-bearer keyed lookup commitment. Persist version and sum
@@ -164,7 +169,14 @@ func (t Token) Digest(key TokenDigestKey, scope TokenScope) (TokenDigest, error)
 	if t.state == nil || key.state == nil || !validOrigin(scope.Issuer.value) || !identifier(scope.Environment) || !identifier(scope.ClientID) || scope.Kind < TokenContinuation || scope.Kind > TokenRefresh {
 		return TokenDigest{}, ErrInvalidRequest
 	}
-	return t.keyedDigest(key, "golib-oauth-token-digest-v1\x00", scope.Kind, scope.Issuer.value, scope.Environment, scope.ClientID)
+	switch {
+	case scope.Format == AccessFormatJWT && scope.Kind == TokenAccess:
+		return t.keyedDigest(key, "golib-oauth-jwt-access-digest-v1\x00", scope.Kind, scope.Issuer.value, scope.Environment, scope.ClientID)
+	case scope.Format == 0 || scope.Format == AccessFormatOpaque:
+		return t.keyedDigest(key, "golib-oauth-token-digest-v1\x00", scope.Kind, scope.Issuer.value, scope.Environment, scope.ClientID)
+	default:
+		return TokenDigest{}, ErrInvalidRequest
+	}
 }
 
 // UserInfoLookupDigest binds an access-token owner lookup to one issuer and
@@ -177,6 +189,16 @@ func (t Token) UserInfoLookupDigest(key TokenDigestKey, issuer Issuer, environme
 		return TokenDigest{}, ErrInvalidRequest
 	}
 	return t.keyedDigest(key, "golib-oauth-userinfo-lookup-v1\x00", TokenAccess, issuer.value, environment)
+}
+
+// JWTUserInfoLookupDigest is UserInfoLookupDigest for the durable identity
+// (jti) of a JWT access token, in its own domain, so a jti presented as an
+// opaque bearer never locates an owner.
+func (t Token) JWTUserInfoLookupDigest(key TokenDigestKey, issuer Issuer, environment string) (TokenDigest, error) {
+	if t.state == nil || key.state == nil || !validOrigin(issuer.value) || !identifier(environment) {
+		return TokenDigest{}, ErrInvalidRequest
+	}
+	return t.keyedDigest(key, "golib-oauth-jwt-userinfo-lookup-v1\x00", TokenAccess, issuer.value, environment)
 }
 
 func (t Token) keyedDigest(key TokenDigestKey, domain string, kind TokenKind, scope ...string) (TokenDigest, error) {

@@ -2,7 +2,6 @@ package oauthserver
 
 import (
 	"context"
-	"encoding/json"
 	"net/url"
 	"path"
 	"slices"
@@ -36,14 +35,11 @@ type DiscoveryOauthRequest struct{}
 // and cannot change a service or another caller's metadata. Zero is not valid
 // metadata. It contains no OIDC, registration, device, signing or verifier claim.
 type DiscoveryOauthMetadata struct {
-	Issuer                string `json:"issuer"`
-	AuthorizationEndpoint string `json:"authorization_endpoint,omitempty"`
-	TokenEndpoint         string `json:"token_endpoint"`
-	RevocationEndpoint    string `json:"revocation_endpoint"`
-	IntrospectionEndpoint string `json:"introspection_endpoint,omitempty"`
-	// JWKSURI is serialized as jwks_uri by MarshalJSON, so documents that
-	// embed this metadata beside another jwks_uri owner can merge it.
-	JWKSURI                                    string   `json:"-"`
+	Issuer                                     string   `json:"issuer"`
+	AuthorizationEndpoint                      string   `json:"authorization_endpoint,omitempty"`
+	TokenEndpoint                              string   `json:"token_endpoint"`
+	RevocationEndpoint                         string   `json:"revocation_endpoint"`
+	IntrospectionEndpoint                      string   `json:"introspection_endpoint,omitempty"`
 	ScopesSupported                            []string `json:"scopes_supported"`
 	ResponseTypesSupported                     []string `json:"response_types_supported"`
 	ResponseModesSupported                     []string `json:"response_modes_supported,omitempty"`
@@ -58,7 +54,27 @@ type DiscoveryOauthMetadata struct {
 
 // DiscoveryOauthResult carries exact configured metadata on success only.
 // It owns no resource and does not authenticate a client or protected request.
-type DiscoveryOauthResult struct{ Metadata DiscoveryOauthMetadata }
+// JWKSURI is the configured jwks_uri for JWT access, kept outside Metadata so
+// documents that embed Metadata beside the OIDC projection (the single
+// jwks_uri owner there) have no duplicate member. Serve Document() on the
+// OAuth-only RFC 8414 route.
+type DiscoveryOauthResult struct {
+	Metadata DiscoveryOauthMetadata
+	JWKSURI  string
+}
+
+// DiscoveryOauthDocument is the RFC 8414 document for an OAuth-only issuer:
+// the metadata plus jwks_uri when access tokens are JWTs. Do not embed it
+// beside an OIDC projection; use DiscoveryOauthMetadata there.
+type DiscoveryOauthDocument struct {
+	DiscoveryOauthMetadata
+	JWKSURI string `json:"jwks_uri,omitempty"`
+}
+
+// Document returns the OAuth-only RFC 8414 document with caller-owned slices.
+func (r DiscoveryOauthResult) Document() DiscoveryOauthDocument {
+	return DiscoveryOauthDocument{DiscoveryOauthMetadata: r.Metadata, JWKSURI: r.JWKSURI}
+}
 
 func validateDiscovery(c Config) error {
 	d := c.Discovery
@@ -134,7 +150,7 @@ func (s *Service) DiscoveryOauth(ctx context.Context, _ DiscoveryOauthRequest) (
 	c := s.config
 	d := c.Discovery
 	web, workload, basic, public := discoveryProfiles(c)
-	m := DiscoveryOauthMetadata{Issuer: c.Issuer.String(), AuthorizationEndpoint: d.AuthorizationEndpoint, TokenEndpoint: d.TokenEndpoint, RevocationEndpoint: d.RevocationEndpoint, IntrospectionEndpoint: d.IntrospectionEndpoint, JWKSURI: d.JWKSURI, ScopesSupported: c.Scopes.Scopes(), ResponseTypesSupported: []string{}, ProtectedResources: []string{c.Resource}}
+	m := DiscoveryOauthMetadata{Issuer: c.Issuer.String(), AuthorizationEndpoint: d.AuthorizationEndpoint, TokenEndpoint: d.TokenEndpoint, RevocationEndpoint: d.RevocationEndpoint, IntrospectionEndpoint: d.IntrospectionEndpoint, ScopesSupported: c.Scopes.Scopes(), ResponseTypesSupported: []string{}, ProtectedResources: []string{c.Resource}}
 	if !nilDependency(s.deps.OIDC) {
 		m.ScopesSupported = append(m.ScopesSupported, s.deps.OIDC.Scopes().Scopes()...)
 		slices.Sort(m.ScopesSupported)
@@ -166,28 +182,5 @@ func (s *Service) DiscoveryOauth(ctx context.Context, _ DiscoveryOauthRequest) (
 	if err := ctx.Err(); err != nil {
 		return DiscoveryOauthResult{}, err
 	}
-	return DiscoveryOauthResult{Metadata: m}, nil
-}
-
-type discoveryOauthMetadataFields DiscoveryOauthMetadata
-
-type discoveryOauthMetadataWire struct {
-	discoveryOauthMetadataFields
-	JWKSURI string `json:"jwks_uri,omitempty"`
-}
-
-// MarshalJSON writes the RFC 8414 document, with jwks_uri only when set.
-func (m DiscoveryOauthMetadata) MarshalJSON() ([]byte, error) {
-	return json.Marshal(discoveryOauthMetadataWire{discoveryOauthMetadataFields(m), m.JWKSURI})
-}
-
-// UnmarshalJSON reads the same document MarshalJSON writes.
-func (m *DiscoveryOauthMetadata) UnmarshalJSON(data []byte) error {
-	var w discoveryOauthMetadataWire
-	if err := json.Unmarshal(data, &w); err != nil {
-		return err
-	}
-	*m = DiscoveryOauthMetadata(w.discoveryOauthMetadataFields)
-	m.JWKSURI = w.JWKSURI
-	return nil
+	return DiscoveryOauthResult{Metadata: m, JWKSURI: d.JWKSURI}, nil
 }

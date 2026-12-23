@@ -406,9 +406,16 @@ func (s *SigningService) signReservedCompact(ctx context.Context, claims []byte,
 	kid := s.authority.active
 	key := s.authority.keys[kid]
 	available := key != nil && !key.removed && key.published
+	now := s.authority.clock.Now()
+	// Bound expiry before the durable reservation, so an invalid exp can never
+	// pin a key published past the authority's maximum lifetime.
+	bounded := now.Before(expires) && !expires.After(now.Add(s.authority.maximumTTL))
 	s.authority.mu.Unlock()
 	if !available {
 		return "", "", ErrAccessDenied
+	}
+	if !bounded {
+		return "", "", ErrInvalidRequest
 	}
 	if err := s.lifecycle.ReserveSigningKey(ctx, kid, expires); err != nil {
 		return "", "", err

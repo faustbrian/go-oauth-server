@@ -7,9 +7,18 @@
   access tokens (typ `at+jwt`). Add `AccessJWTClaims`,
   `SigningService.SignAccessJWT` and `VerifyAccessJWT`; signing reserves the
   key until the token expires, and verification rejects ID tokens and
-  session-access JWTs. `DiscoveryConfig.JWKSURI` publishes the RFC 8414
-  `jwks_uri` and is required exactly for JWT access. Native issuance and
-  lookups follow in the postgres module.
+  session-access JWTs but checks neither iss, aud nor exp; the consuming
+  lookup compares those and reads the durable grant. `sub` is required;
+  `ClientSubject` gives grants without a user a namespaced subject. An
+  expiry past the signer's bound is refused before any key reservation.
+  `DiscoveryConfig.JWKSURI` is required exactly for JWT access and is
+  returned beside the metadata, never inside it: serve
+  `DiscoveryOauthResult.Document()` on an OAuth-only RFC 8414 route; the
+  OIDC projection stays the single `jwks_uri` owner and must match it.
+  `TokenScope.Format` and `JWTUserInfoLookupDigest` digest the durable
+  identity (jti) of a JWT access token in its own domain, so a jti never
+  matches an opaque access lookup. Native issuance and lookups follow in
+  the postgres module.
 
 - Add `ResourceVerifier.ResourceChallenge` and `ErrMissingResourceToken`. A
   failed protected request maps to its RFC 6750 Bearer challenge (401 for a

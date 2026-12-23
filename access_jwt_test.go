@@ -90,9 +90,9 @@ func TestAccessJWTSignsReservesAndVerifiesClosedClaims(t *testing.T) {
 		t.Fatal("verified claims alias caller memory")
 	}
 	workload := claims
-	workload.Subject = ""
-	if _, _, err := signer.SignAccessJWT(t.Context(), workload); err != nil {
-		t.Fatal("workload access JWT without subject", err)
+	workload.Subject = oauth.ClientSubject("machine")
+	if _, _, err := signer.SignAccessJWT(t.Context(), workload); err != nil || workload.Subject != "client:machine" {
+		t.Fatal("workload access JWT with the namespaced client subject", err)
 	}
 }
 
@@ -127,6 +127,7 @@ func TestAccessJWTRejectsOtherPurposesAndInvalidClaims(t *testing.T) {
 		t.Fatal("access JWT accepted as ID token")
 	}
 	for name, change := range map[string]func(*oauth.AccessJWTClaims){
+		"no subject":          func(c *oauth.AccessJWTClaims) { c.Subject = "" },
 		"no audience":         func(c *oauth.AccessJWTClaims) { c.Audience = nil },
 		"duplicate audience":  func(c *oauth.AccessJWTClaims) { c.Audience = []string{c.Audience[0], c.Audience[0]} },
 		"path audience":       func(c *oauth.AccessJWTClaims) { c.Audience = []string{"https://resource.example/api"} },
@@ -191,11 +192,71 @@ func TestAccessFormatRequiredAndJWKSAdvertisedOnlyForJWT(t *testing.T) {
 			continue
 		}
 		out, err := service.DiscoveryOauth(t.Context(), oauth.DiscoveryOauthRequest{})
-		wire, marshalErr := json.Marshal(out.Metadata)
-		var decoded oauth.DiscoveryOauthMetadata
-		if err != nil || marshalErr != nil || json.Unmarshal(wire, &decoded) != nil || !reflect.DeepEqual(decoded, out.Metadata) || out.Metadata.JWKSURI != row.jwks ||
-			strings.Contains(string(wire), "jwks_uri") != (row.jwks != "") {
-			t.Fatal("jwks_uri metadata", name, string(wire))
+		document := out.Document()
+		wire, marshalErr := json.Marshal(document)
+		metadata, metadataErr := json.Marshal(out.Metadata)
+		var decoded oauth.DiscoveryOauthDocument
+		if err != nil || marshalErr != nil || metadataErr != nil || json.Unmarshal(wire, &decoded) != nil || !reflect.DeepEqual(decoded, document) || out.JWKSURI != row.jwks ||
+			strings.Contains(string(wire), "jwks_uri") != (row.jwks != "") || strings.Contains(string(metadata), "jwks_uri") {
+			t.Fatal("jwks_uri document", name, string(wire))
 		}
+	}
+}
+
+// An expiry outside the signing bound is refused before any reservation, so
+// it cannot pin a key past the authority's maximum lifetime.
+func TestAccessJWTInvalidExpiryReservesNoKey(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	signer, _, lifecycle := accessJWTSigner(t, now)
+	for name, expires := range map[string]time.Time{"past signer bound": now.Add(10 * time.Minute), "already expired": now.Add(-time.Minute).Truncate(time.Second)} {
+		claims := accessJWTClaims(t, now)
+		claims.IssuedAt = expires.Add(-time.Second)
+		claims.ExpiresAt = expires
+		lifecycle.reservedUntil = time.Time{}
+		if _, _, err := signer.SignAccessJWT(t.Context(), claims); !errors.Is(err, oauth.ErrInvalidRequest) || !lifecycle.reservedUntil.IsZero() {
+			t.Fatal("invalid expiry signed or reserved a key", name, err, lifecycle.reservedUntil)
+		}
+	}
+}
+
+// The durable identity of a JWT access token digests in its own domain, so a
+// jti presented as an opaque bearer never matches it.
+func TestJWTAccessDigestsAreDomainSeparated(t *testing.T) {
+	issuer, _ := oauth.NewIssuer("https://issuer.example")
+	key, err := oauth.NewTokenDigestKey(1, []byte(strings.Repeat("k", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := oauth.NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := oauth.TokenScope{Issuer: issuer, Environment: "test", ClientID: "web-client", Kind: oauth.TokenAccess}
+	opaque, err := token.Digest(key, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope.Format = oauth.AccessFormatOpaque
+	explicit, err := token.Digest(key, scope)
+	if err != nil || explicit != opaque {
+		t.Fatal("explicit opaque format changed the opaque digest", err)
+	}
+	scope.Format = oauth.AccessFormatJWT
+	jwt, err := token.Digest(key, scope)
+	if err != nil || jwt == opaque {
+		t.Fatal("JWT access digest shares the opaque domain", err)
+	}
+	refresh := scope
+	refresh.Kind = oauth.TokenRefresh
+	if _, err := token.Digest(key, refresh); !errors.Is(err, oauth.ErrInvalidRequest) {
+		t.Fatal("JWT format accepted for a non-access token", err)
+	}
+	userinfo, err := token.UserInfoLookupDigest(key, issuer, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwtUserinfo, err := token.JWTUserInfoLookupDigest(key, issuer, "test")
+	if err != nil || jwtUserinfo == userinfo {
+		t.Fatal("JWT userinfo lookup shares the opaque domain", err)
 	}
 }

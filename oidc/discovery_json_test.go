@@ -9,19 +9,20 @@ import (
 	oauth "github.com/faustbrian/go-oauth-server"
 )
 
-// The provider document merges the OAuth and OIDC parts with one jwks_uri and
-// reads back into both parts.
-func TestDiscoveryJSONMergesPartsWithOneJWKSURI(t *testing.T) {
+// A struct embedding the OAuth metadata beside the OIDC projection has one
+// jwks_uri (the projection's) and round-trips every OIDC member.
+func TestDiscoveryEmbeddingKeepsEveryOIDCField(t *testing.T) {
 	d := Discovery{
-		DiscoveryOauthMetadata:  oauth.DiscoveryOauthMetadata{Issuer: "https://issuer.example", TokenEndpoint: "https://issuer.example/oauth2/token", JWKSURI: "https://issuer.example/.well-known/jwks.json", ScopesSupported: []string{"openid"}},
-		OIDCDiscoveryProjection: oauth.OIDCDiscoveryProjection{JWKSURI: "https://issuer.example/.well-known/jwks.json", UserInfoEndpoint: "https://issuer.example/oauth2/userinfo"},
+		DiscoveryOauthMetadata: oauth.DiscoveryOauthMetadata{Issuer: "https://issuer.example", TokenEndpoint: "https://issuer.example/oauth2/token", ScopesSupported: []string{"openid"}},
+		OIDCDiscoveryProjection: oauth.OIDCDiscoveryProjection{JWKSURI: "https://issuer.example/.well-known/jwks.json", UserInfoEndpoint: "https://issuer.example/oauth2/userinfo",
+			EndSessionEndpoint: "https://issuer.example/oauth2/end-session", SubjectTypesSupported: []string{"public"}, IDTokenSigningAlgValuesSupported: []string{"ES256"}, ClaimsSupported: []string{"sub"}},
 	}
 	wire, err := json.Marshal(d)
-	if err != nil || strings.Count(string(wire), `"jwks_uri"`) != 1 || !strings.Contains(string(wire), `"userinfo_endpoint":"https://issuer.example/oauth2/userinfo"`) || !strings.Contains(string(wire), `"token_endpoint":"https://issuer.example/oauth2/token"`) {
-		t.Fatal("merged provider document", string(wire), err)
+	if err != nil || strings.Count(string(wire), `"jwks_uri"`) != 1 {
+		t.Fatal("embedded provider document", string(wire), err)
 	}
 	var back Discovery
-	if err := json.Unmarshal(wire, &back); err != nil || !reflect.DeepEqual(back.OIDCDiscoveryProjection, d.OIDCDiscoveryProjection) || back.DiscoveryOauthMetadata.Issuer != d.Issuer || back.DiscoveryOauthMetadata.JWKSURI != d.OIDCDiscoveryProjection.JWKSURI {
-		t.Fatal("provider document did not read back", err)
+	if err := json.Unmarshal(wire, &back); err != nil || !reflect.DeepEqual(back, d) {
+		t.Fatal("embedded provider document lost a member", err, back)
 	}
 }

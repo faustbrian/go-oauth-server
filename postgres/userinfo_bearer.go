@@ -237,7 +237,7 @@ func (p *phase) insertUserInfoBearerLocator(ctx context.Context, w kernel.Work, 
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	digest, err := token.UserInfoLookupDigest(p.store.active, p.store.config.Protocol.Issuer, p.store.config.Protocol.Environment)
+	digest, err := p.store.userInfoDigest(token, p.store.active)
 	if err != nil {
 		return identity.UnavailableError{}
 	}
@@ -276,13 +276,20 @@ func (s *Store) UserInfoByBearer(ctx context.Context, request oauth.UserInfoBear
 	start := s.now()
 	ctx, stopEvidence := context.WithTimeout(ctx, 20*time.Second)
 	defer stopEvidence()
-	token, err := oauth.ParseToken(request.AccessToken)
+	presented, err := s.accessIdentity(ctx, request.AccessToken, "")
+	if err != nil {
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		return out, oauth.ErrAccessDenied
+	}
+	token, err := oauth.ParseToken(presented)
 	if err != nil {
 		return out, oauth.ErrAccessDenied
 	}
 	var locatedID, clientID string
 	for _, key := range s.config.TokenKeys {
-		digest, err := token.UserInfoLookupDigest(key, s.config.Protocol.Issuer, s.config.Protocol.Environment)
+		digest, err := s.userInfoDigest(token, key)
 		if err != nil {
 			return out, oauth.ErrAccessDenied
 		}

@@ -34,6 +34,9 @@ type generatedArtifact struct {
 	Digest             oauth.TokenDigest
 	ExpiresAt          time.Time
 	Transition, Replay identity.CommandID
+	// AccessJWT is the delivered RFC 9068 form of an access artifact in the
+	// JWT profile; Wire stays the durable opaque identity (its jti).
+	AccessJWT string `json:",omitempty"`
 }
 type preparedOutput struct {
 	Schema            uint32
@@ -1204,7 +1207,7 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 		if err != nil {
 			return nil, oauth.ErrUnavailable
 		}
-		digest, err := token.Digest(p.store.active, oauth.TokenScope{Issuer: p.store.config.Protocol.Issuer, Environment: p.store.config.Protocol.Environment, ClientID: p.client.ID, Kind: kind})
+		digest, err := token.Digest(p.store.active, oauth.TokenScope{Issuer: p.store.config.Protocol.Issuer, Environment: p.store.config.Protocol.Environment, ClientID: p.client.ID, Kind: kind, Format: p.store.digestFormat(kind)})
 		if err != nil {
 			return nil, err
 		}
@@ -1243,7 +1246,23 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 				expires = minTime(expires, i.CreatedAt.Add(5*time.Minute))
 			}
 		}
-		out.Artifacts = append(out.Artifacts, generatedArtifact{ID: string(id), Kind: kind, Wire: wire, Digest: digest, ExpiresAt: expires, Transition: next, Replay: replay})
+		var accessJWT string
+		if kind == oauth.TokenAccess && p.store.jwtAccess() {
+			// The signed exp is the durable expiry, so both end together.
+			expires = expires.Truncate(time.Second)
+			if !i.CreatedAt.Before(expires) {
+				return nil, oauth.ErrAccessDenied
+			}
+			subject, err := accessSubject(p.client, i.Grant)
+			if err != nil {
+				return nil, err
+			}
+			accessJWT, err = p.store.signAccessJWT(ctx, wire, p.client, subject, i.Scopes, i.CreatedAt, expires)
+			if err != nil {
+				return nil, err
+			}
+		}
+		out.Artifacts = append(out.Artifacts, generatedArtifact{ID: string(id), Kind: kind, Wire: wire, Digest: digest, ExpiresAt: expires, Transition: next, Replay: replay, AccessJWT: accessJWT})
 	}
 	if i.Transition == exchangeCode {
 		selected := false
@@ -1504,7 +1523,7 @@ func (p *phase) restore(ctx context.Context, generation uint64, wire []byte, ini
 		}
 		var matched bool
 		for _, key := range p.store.config.TokenKeys {
-			digest, err := token.Digest(key, oauth.TokenScope{Issuer: p.store.config.Protocol.Issuer, Environment: p.store.config.Protocol.Environment, ClientID: p.client.ID, Kind: a.Kind})
+			digest, err := token.Digest(key, oauth.TokenScope{Issuer: p.store.config.Protocol.Issuer, Environment: p.store.config.Protocol.Environment, ClientID: p.client.ID, Kind: a.Kind, Format: p.store.digestFormat(a.Kind)})
 			if err == nil && digest == a.Digest {
 				matched = true
 			}
@@ -1688,6 +1707,10 @@ func (p *phase) checkArtifactExpiry(ctx context.Context, w kernel.Work) error {
 func (p *phase) generatedToken(kind oauth.TokenKind) oauth.Token {
 	for _, a := range p.output.Artifacts {
 		if a.Kind == kind {
+			if a.AccessJWT != "" {
+				token, _ := oauth.ParseAccessJWT(a.AccessJWT)
+				return token
+			}
 			token, _ := oauth.ParseToken(a.Wire)
 			return token
 		}

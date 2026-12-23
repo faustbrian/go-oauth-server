@@ -107,6 +107,13 @@ type Config struct {
 	// consented OIDC display-name reads. It must match the profile scope catalog;
 	// stored immutable schemas are never guessed or migrated by this adapter.
 	ProfileUserInfo *ProfileUserInfoConfig
+	// AccessSigning is the ES256 signing authority for RFC 9068 JWT access
+	// tokens. It is required exactly when Protocol.AccessFormat is JWT. The
+	// store pairs it with its own durable signing lifecycle, so keys must be
+	// installed, published and activated through that lifecycle first. The
+	// store has one active-key selection for every signed artifact, so pass
+	// the same authority the OIDC and session-access signers use over it.
+	AccessSigning *oauth.SigningAuthority
 }
 
 // Format redacts keys, correlated deployment scopes and policy dependencies.
@@ -146,6 +153,7 @@ type Store struct {
 	selectedImmediateFreshness bool
 	selectedMaximumAge         bool
 	prelogin                   *authorizationPreloginProfile
+	accessSigner               *oauth.SigningService
 }
 
 var _ oauth.Store = (*Store)(nil)
@@ -287,7 +295,15 @@ func newStore(pool *database.Pool, c Config, keys *keyring.Provider, organizatio
 		// selected identity here, not an alias to caller-owned personal defaults.
 		c.ProfileUserInfo = &ProfileUserInfoConfig{ProfileSchema: c.ProfileUserInfo.ProfileSchema}
 	}
+	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (c.AccessSigning != nil) {
+		return nil, oauth.ErrInvalidRequest
+	}
 	s := &Store{pool: pool, config: c, schema: pgx.Identifier{c.Schema}.Sanitize(), profiles: profiles, organizationAPIKeyID: organizationID}
+	if c.AccessSigning != nil {
+		if s.accessSigner, err = oauth.NewSigningService(c.AccessSigning, s); err != nil {
+			return nil, oauth.ErrInvalidRequest
+		}
+	}
 	if c.RPInitiatedLogout {
 		if s.endSession, err = sessionpg.NewOIDCEndSessionEffect(c.Session.Repository, c.Session.Profile); err != nil {
 			return nil, oauth.ErrInvalidRequest

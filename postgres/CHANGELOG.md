@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Issue RFC 9068 JWT access tokens when `Protocol.AccessFormat` is
+  `AccessFormatJWT`, signed by the required `Config.AccessSigning` authority
+  through the store's own signing lifecycle. The JWT's `jti` is the durable
+  opaque access identity and its `exp` the durable expiry, so revocation,
+  refresh-family replay and consent withdrawal are unchanged. Introspection,
+  revocation, token exchange, UserInfo and every resource reader accept the JWT
+  for this issuer, resource and client only. The `jti` digests in its own
+  domain, so it is refused as an opaque bearer in either profile. `sub` is
+  the pairwise subject for a pairwise client, never the raw user ID, and
+  `ClientSubject` for grants with no user. Pass the same authority the OIDC
+  and session-access signers use: the store has one active-key selection.
+  Opaque access stays the `AccessFormatOpaque` profile, which refuses an
+  `AccessSigning` authority.
+
 - Require `github.com/faustbrian/go-identifier/v3` v3.0.0 instead of v2. The
   public API is unchanged.
 

@@ -63,6 +63,9 @@ type authenticatedPasswordFixture struct {
 	anotherUserWithCredentials      func(func(string, []byte)) (auth.BearerCredential, session.CSRFToken)
 	anotherUserWithReauthentication func() (auth.BearerCredential, session.CSRFToken, func() (auth.BearerCredential, session.CSRFToken))
 	phoneInput                      *nativePhoneInput
+	// signingAuthority is the OIDC fixture's authority, shared by every
+	// signer over the store's single active-key selection.
+	signingAuthority *oauth.SigningAuthority
 }
 
 func installFixtureNativeCapabilityHistory(t *testing.T, ctx context.Context, db *sql.DB) {

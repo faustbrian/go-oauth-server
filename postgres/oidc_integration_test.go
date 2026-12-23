@@ -111,6 +111,7 @@ func oidcFixtureWithLifecycle(t *testing.T, f *authenticatedPasswordFixture, chi
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.signingAuthority = authority
 	var lifecycle oauth.SigningLifecycle = store
 	if decorate != nil {
 		lifecycle = decorate(lifecycle)

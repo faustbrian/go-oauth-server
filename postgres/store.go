@@ -856,6 +856,22 @@ func (s *Store) lookup(ctx context.Context, wire string, client oauth.Client, ki
 	if _, err := s.checkedClient(ctx, client); err != nil {
 		return artifactRecord{}, err
 	}
+	if slices.Contains(kinds, oauth.TokenAccess) && s.jwtAccess() {
+		if strings.Contains(wire, ".") {
+			durable, err := s.accessIdentity(ctx, wire, client.ID)
+			if err != nil {
+				return artifactRecord{}, err
+			}
+			wire, kinds = durable, []oauth.TokenKind{oauth.TokenAccess}
+		} else {
+			// A bare value is never JWT-profile access; it may still be a
+			// refresh token when that kind was asked for.
+			kinds = slices.DeleteFunc(slices.Clone(kinds), func(k oauth.TokenKind) bool { return k == oauth.TokenAccess })
+			if len(kinds) == 0 {
+				return artifactRecord{}, oauth.ErrInvalidGrant
+			}
+		}
+	}
 	token, err := oauth.ParseToken(wire)
 	if err != nil {
 		return artifactRecord{}, oauth.ErrInvalidGrant
@@ -863,7 +879,7 @@ func (s *Store) lookup(ctx context.Context, wire string, client oauth.Client, ki
 	var found *artifactRecord
 	for _, kind := range kinds {
 		for _, key := range s.config.TokenKeys {
-			digest, err := token.Digest(key, oauth.TokenScope{Issuer: s.config.Protocol.Issuer, Environment: s.config.Protocol.Environment, ClientID: client.ID, Kind: kind})
+			digest, err := token.Digest(key, oauth.TokenScope{Issuer: s.config.Protocol.Issuer, Environment: s.config.Protocol.Environment, ClientID: client.ID, Kind: kind, Format: s.digestFormat(kind)})
 			if err != nil {
 				return artifactRecord{}, oauth.ErrInvalidGrant
 			}

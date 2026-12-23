@@ -72,7 +72,7 @@ func coreConfig(t *testing.T, now time.Time) oauthserver.Config {
 	issuer, _ := oauthserver.NewIssuer("https://issuer.example")
 	owner, _ := oauthserver.NewPlatformOwner("platform")
 	scopes, _ := oauthserver.NewScopeCatalog([]string{"identity:read", "identity:write"})
-	return oauthserver.Config{Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, Clients: []oauthserver.Client{{ID: "public-client", Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none", Redirects: []string{"https://client.example/cb"}, Scopes: []string{"identity:read"}, Resource: "https://resource.example"}}, Clock: clockFunc(func() time.Time { return now }), MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: 5 * time.Minute, RefreshTTL: 24 * time.Hour}
+	return oauthserver.Config{AccessFormat: oauthserver.AccessFormatOpaque, Issuer: issuer, Environment: "test", Resource: "https://resource.example", Scopes: scopes, Clients: []oauthserver.Client{{ID: "public-client", Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none", Redirects: []string{"https://client.example/cb"}, Scopes: []string{"identity:read"}, Resource: "https://resource.example"}}, Clock: clockFunc(func() time.Time { return now }), MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: 5 * time.Minute, RefreshTTL: 24 * time.Hour}
 }
 
 func coreAuthorization() oauthserver.AuthorizationRequest {

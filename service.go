@@ -74,6 +74,9 @@ type Config struct {
 	// delegation. Modern is the default; legacy needs explicit selection and
 	// the real matching native source owner.
 	APIKeyExchange *APIKeyExchangePolicy `json:",omitempty"`
+	// AccessFormat selects opaque or RFC 9068 JWT access tokens. It is
+	// required; zero is rejected.
+	AccessFormat AccessFormat
 	// Discovery explicitly selects OAuth authorization-server metadata using
 	// trusted endpoint locations. Zero preserves the unadvertised legacy profile.
 	Discovery                                                        DiscoveryConfig
@@ -85,7 +88,7 @@ type Config struct {
 // randomness, migration or dependency health checks. Confidential clients require
 // exactly one matching startup verifier; missing/foreign/duplicate verifiers deny.
 func (c Config) Validated() (Config, error) {
-	if !validOrigin(c.Issuer.value) || !identifier(c.Environment) || !validOrigin(c.Resource) || nilDependency(c.Clock) || len(c.Scopes.values) == 0 || len(c.Clients) < 1 || len(c.Clients) > 64 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || c.RefreshTTL < c.AccessTTL || c.RefreshTTL > 30*24*time.Hour {
+	if !c.AccessFormat.valid() || !validOrigin(c.Issuer.value) || !identifier(c.Environment) || !validOrigin(c.Resource) || nilDependency(c.Clock) || len(c.Scopes.values) == 0 || len(c.Clients) < 1 || len(c.Clients) > 64 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 5*time.Second || c.RefreshTTL < c.AccessTTL || c.RefreshTTL > 30*24*time.Hour {
 		return Config{}, ErrInvalidRequest
 	}
 	for _, duration := range []time.Duration{c.CodeTTL, c.ContinuationTTL, c.AccessTTL} {

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Breaking: `Config.AccessFormat` is required. Select `AccessFormatOpaque` to
+  keep today's opaque access tokens, or `AccessFormatJWT` for RFC 9068 ES256
+  access tokens (typ `at+jwt`). Add `AccessJWTClaims`,
+  `SigningService.SignAccessJWT` and `VerifyAccessJWT`; signing reserves the
+  key until the token expires, and verification rejects ID tokens and
+  session-access JWTs. `DiscoveryConfig.JWKSURI` publishes the RFC 8414
+  `jwks_uri` and is required exactly for JWT access. Native issuance and
+  lookups follow in the postgres module.
+
 - Add `ResourceVerifier.ResourceChallenge` and `ErrMissingResourceToken`. A
   failed protected request maps to its RFC 6750 Bearer challenge (401 for a
   missing or invalid token, 403 with the demanded scope for insufficient

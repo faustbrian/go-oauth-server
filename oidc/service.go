@@ -372,9 +372,47 @@ func (s *Service) OIDCDiscovery(ctx context.Context) (oauth.OIDCDiscoveryProject
 	return oauth.OIDCDiscoveryProjection{JWKSURI: s.config.JWKSURI, UserInfoEndpoint: s.config.UserInfoEndpoint, EndSessionEndpoint: s.config.EndSessionEndpoint, SubjectTypesSupported: subjectTypes, IDTokenSigningAlgValuesSupported: []string{"ES256"}, ClaimsSupported: claims}, nil
 }
 
+// Discovery is the OpenID provider document: the core OAuth metadata plus the
+// OIDC projection. The core advertises jwks_uri only for JWT access tokens,
+// and then it must equal the OIDC JWKSURI, which is the serialized value.
 type Discovery struct {
 	oauth.DiscoveryOauthMetadata
 	oauth.OIDCDiscoveryProjection
+}
+
+// MarshalJSON merges the two parts into one provider document.
+func (d Discovery) MarshalJSON() ([]byte, error) {
+	core, err := json.Marshal(d.DiscoveryOauthMetadata)
+	if err != nil {
+		return nil, err
+	}
+	provider, err := json.Marshal(d.OIDCDiscoveryProjection)
+	if err != nil {
+		return nil, err
+	}
+	var merged map[string]json.RawMessage
+	if err := json.Unmarshal(core, &merged); err != nil {
+		return nil, err
+	}
+	if merged == nil {
+		return nil, oauth.ErrUnavailable
+	}
+	var extension map[string]json.RawMessage
+	if err := json.Unmarshal(provider, &extension); err != nil {
+		return nil, err
+	}
+	for name, value := range extension {
+		merged[name] = value
+	}
+	return json.Marshal(merged)
+}
+
+// UnmarshalJSON reads both parts from one provider document.
+func (d *Discovery) UnmarshalJSON(data []byte) error {
+	if err := json.Unmarshal(data, &d.DiscoveryOauthMetadata); err != nil {
+		return err
+	}
+	return json.Unmarshal(data, &d.OIDCDiscoveryProjection)
 }
 
 func (s *Service) Discovery(ctx context.Context) (Discovery, error) {
@@ -397,7 +435,10 @@ func (s *Service) Discovery(ctx context.Context) (Discovery, error) {
 		}
 	}
 	slices.Sort(core.Metadata.ScopesSupported)
-	return Discovery{core.Metadata, projection}, nil
+	if core.Metadata.JWKSURI != "" && core.Metadata.JWKSURI != projection.JWKSURI {
+		return Discovery{}, oauth.ErrUnavailable
+	}
+	return Discovery{DiscoveryOauthMetadata: core.Metadata, OIDCDiscoveryProjection: projection}, nil
 }
 
 type JWKS struct {

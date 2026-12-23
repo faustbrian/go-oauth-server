@@ -210,7 +210,7 @@ func TestPublicUserInfoComposesSelectedClaimsAndDiscardsPartialFailure(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := oauth.NewService(oauth.Config{Issuer: in.Issuer, Environment: "test", Resource: "https://resource.example", Scopes: resource, OIDCScopes: identityScopes, Clients: []oauth.Client{{ID: in.ClientID, Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none", Redirects: []string{"https://client.example/callback"}, Scopes: in.Scopes, Resource: "https://resource.example"}}, Clock: clock, MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}, oauth.Dependencies{Sessions: sessions, Store: store})
+	core, err := oauth.NewService(oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: in.Issuer, Environment: "test", Resource: "https://resource.example", Scopes: resource, OIDCScopes: identityScopes, Clients: []oauth.Client{{ID: in.ClientID, Owner: owner, Version: 1, Public: true, AuthenticationMethod: "none", Redirects: []string{"https://client.example/callback"}, Scopes: in.Scopes, Resource: "https://resource.example"}}, Clock: clock, MaximumDuration: time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour}, oauth.Dependencies{Sessions: sessions, Store: store})
 	if err != nil {
 		t.Fatal(err)
 	}

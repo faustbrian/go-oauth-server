@@ -1014,7 +1014,7 @@ func (s *Service) Revoke(ctx context.Context, request RevokeRequest) (out Revoke
 	if err != nil && request.ClientAuthentication.Method() != "none" {
 		return out, ErrInvalidClient
 	}
-	if err != nil || !opaque32(request.Token) || request.Hint != 0 && request.Hint != TokenAccess && request.Hint != TokenRefresh || !visible(request.Network, 128) {
+	if err != nil || !s.config.accessBearer(request.Token) || request.Hint != 0 && request.Hint != TokenAccess && request.Hint != TokenRefresh || !visible(request.Network, 128) {
 		return out, ErrInvalidRequest
 	}
 	if err := s.authenticateClient(ctx, client, request.ClientAuthentication); err != nil {

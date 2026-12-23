@@ -397,7 +397,8 @@ func parseTokenValuesWithAPIKeyPolicy(values url.Values, requireClient bool, pol
 // Transport supplies trusted Network separately and rejects URI credentials.
 func ParseRevocationForm(raw string, authorization []string) (RevokeRequest, error) {
 	values, err := parseFields(raw, []string{"token", "token_type_hint", "client_id"})
-	if err != nil || !opaque32(values.Get("token")) {
+	// Syntax only: the service admits a compact JWT only in the JWT profile.
+	if err != nil || !opaque32(values.Get("token")) && !compactAccessSyntax(values.Get("token")) {
 		return RevokeRequest{}, ErrInvalidRequest
 	}
 	r := RevokeRequest{Token: values.Get("token"), ClientID: values.Get("client_id")}

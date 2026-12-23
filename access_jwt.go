@@ -196,3 +196,16 @@ func ParseAccessJWT(wire string) (Token, error) {
 	}
 	return Token{state: &tokenState{wire: strings.Clone(wire)}}, nil
 }
+
+func compactAccessSyntax(wire string) bool {
+	_, err := ParseAccessJWT(wire)
+	return err == nil
+}
+
+// accessBearer admits a presented access-token wire by syntax: always the
+// opaque form (a refresh token, or opaque access), and a compact JWT only in
+// the JWT profile. The durable lookup still decides; a jti is opaque-shaped
+// but digests in a domain no opaque access lookup reads.
+func (c Config) accessBearer(wire string) bool {
+	return opaque32(wire) || c.AccessFormat == AccessFormatJWT && compactAccessSyntax(wire)
+}

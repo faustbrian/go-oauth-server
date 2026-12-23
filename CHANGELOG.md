@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- In the JWT access profile, revocation (form and service) and both
+  UserInfo reads admit a compact access JWT besides the opaque form; the
+  opaque profile still refuses it.
+
 - Breaking: `Config.AccessFormat` is required. Select `AccessFormatOpaque` to
   keep today's opaque access tokens, or `AccessFormatJWT` for RFC 9068 ES256
   access tokens (typ `at+jwt`). Add `AccessJWTClaims`,

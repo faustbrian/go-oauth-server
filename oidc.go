@@ -244,7 +244,7 @@ func (s *Service) UserInfoSourceByBearer(ctx context.Context, r UserInfoBearerRe
 	}
 	defer stop()
 	reader, ok := s.deps.Store.(BearerUserInfoReader)
-	if !ok || nilDependency(reader) || !opaque32(r.AccessToken) {
+	if !ok || nilDependency(reader) || !s.config.accessBearer(r.AccessToken) {
 		return OIDCClaimsInput{}, ErrAccessDenied
 	}
 	out, err = reader.UserInfoByBearer(ctx, r)
@@ -277,7 +277,7 @@ func (s *Service) UserInfoSource(ctx context.Context, r UserInfoRequest) (out OI
 	}
 	defer stop()
 	c, err := s.currentClient(ctx, r.ClientID)
-	if err != nil || c.Workload != nil || !opaque32(r.AccessToken) {
+	if err != nil || c.Workload != nil || !s.config.accessBearer(r.AccessToken) {
 		return OIDCClaimsInput{}, ErrAccessDenied
 	}
 	reader, ok := s.deps.Store.(UserInfoReader)

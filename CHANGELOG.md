@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `SigningAuthority.ActiveKeyID`, the kid this process signs with or ""
+  without active custody, so a composition can refuse readiness when the
+  durable selection names a key the process cannot sign with.
+
 - Add `JWKS` and `SigningService.JWKS`, the published key-set document an
   OAuth-only JWKS route serves for JWT access. It is the same projection the
   OIDC child serves, byte for byte.

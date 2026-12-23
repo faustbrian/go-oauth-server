@@ -143,6 +143,22 @@ func (a *SigningAuthority) Activate(kid string) error {
 	return nil
 }
 
+// ActiveKeyID is the kid this process signs with, or "" when it holds no
+// active custody, for example after a restart before keys are re-installed.
+// It is public key identity, never key material. Compare it with the durable
+// selection to report readiness: a mismatch means issuance would fail.
+func (a *SigningAuthority) ActiveKeyID() string {
+	if a == nil {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if k := a.keys[a.active]; k == nil || k.removed {
+		return ""
+	}
+	return a.active
+}
+
 // Retire removes only inactive keys whose last signed token has expired. Keep
 // serving old public keys until then (OIDC Core 10.1.1 key rotation).
 func (a *SigningAuthority) Retire(kid string) error {

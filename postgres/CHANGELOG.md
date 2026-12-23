@@ -11,8 +11,13 @@
   for this issuer, resource and client only. The `jti` digests in its own
   domain, so it is refused as an opaque bearer in either profile. `sub` is
   the pairwise subject for a pairwise client, never the raw user ID, and
-  `ClientSubject` for grants with no user. Pass the same authority the OIDC
-  and session-access signers use: the store has one active-key selection.
+  `ClientSubject` for grants with no user. A pairwise client's grant without
+  a durable pairwise binding (no `openid` authorization) is refused JWT
+  access by design (RFC 9068 section 6), never given the raw user ID. Pass the same authority the OIDC
+  and session-access signers use: the store has one active-key selection. A
+  different authority is not detected at construction, which does no I/O;
+  it fails closed at the first issuance, because the key reservation
+  admits only the store's selected key.
   Opaque access stays the `AccessFormatOpaque` profile, which refuses an
   `AccessSigning` authority.
 

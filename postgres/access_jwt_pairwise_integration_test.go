@@ -86,6 +86,25 @@ func TestNativeJWTAccessCarriesThePairwiseSubject(t *testing.T) {
 		if info, err := child.UserInfoByBearer(f.ctx, oauth.UserInfoBearerRequest{AccessToken: token.AccessToken}); err != nil || info.Subject != verified.Subject {
 			t.Fatal("bearer UserInfo rejected the pairwise JWT access token", err)
 		}
+		jti, _ := claims["jti"].(string)
+		if info, err := child.UserInfoByBearer(f.ctx, oauth.UserInfoBearerRequest{AccessToken: jti}); err == nil || info.Subject != "" {
+			t.Fatal("bearer UserInfo accepted the bare jti as an opaque bearer", err)
+		}
+		// Refresh rotation keeps the pairwise subject in the new access JWT.
+		if token.RefreshToken == "" {
+			t.Fatal("managed pairwise grant issued no refresh token")
+		}
+		rotated, err := service.Token(f.ctx, oauth.TokenRequest{GrantType: oauth.RefreshTokenGrant, ClientID: created.Client.ID, ClientAuthentication: confidentialBasic(t, created.Client.ID, secret), RefreshToken: token.RefreshToken, Network: "192.0.2.1"})
+		if err != nil {
+			t.Fatal("pairwise refresh rotation in the JWT profile", err)
+		}
+		next, err := rotated.AccessToken.Reveal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, nextClaims := decodeAccessJWT(t, next); nextClaims["sub"] != verified.Subject || nextClaims["jti"] == claims["jti"] {
+			t.Fatal("rotated pairwise JWT access lost the pairwise subject or reused the jti", nextClaims["sub"])
+		}
 		subjects[i] = verified.Subject
 	}
 	if subjects[0] != subjects[1] || subjects[0] == subjects[2] {

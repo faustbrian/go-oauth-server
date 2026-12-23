@@ -28,11 +28,18 @@ func confidentialBasic(t *testing.T, id, wire string) oauth.ClientAuthentication
 
 func addConfiguredConfidentialClient(t *testing.T, f *authenticatedPasswordFixture) (oauth.Client, string, oauth.ClientAuthentication) {
 	t.Helper()
+	return addNamedConfidentialClient(t, f, "confidential-web", "https://confidential.example/callback")
+}
+
+// addNamedConfidentialClient configures one more confidential client cloned
+// from the first, so it shares the resource but not the identity.
+func addNamedConfidentialClient(t *testing.T, f *authenticatedPasswordFixture, id, redirect string) (oauth.Client, string, oauth.ClientAuthentication) {
+	t.Helper()
 	client := f.oauth.Protocol.Clients[0]
-	client.ID = "confidential-web"
+	client.ID = id
 	client.Public = false
 	client.AuthenticationMethod = "client_secret_basic"
-	client.Redirects = []string{"https://confidential.example/callback"}
+	client.Redirects = []string{redirect}
 	token, err := oauth.NewToken()
 	if err != nil {
 		t.Fatal(err)

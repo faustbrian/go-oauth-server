@@ -107,12 +107,14 @@ func decodeAccessJWT(t *testing.T, wire string) (map[string]string, map[string]a
 // native lookup accepts the JWT while revocation still wins before exp.
 func TestNativeJWTAccessIssuesVerifiesAndRevokes(t *testing.T) {
 	f, client, basic, signer := jwtAccessFixture(t)
+	other, _, otherBasic := addNamedConfidentialClient(t, &f, "confidential-other", "https://other-confidential.example/callback")
 	service, err := oauthpostgres.NewService(f.pool, f.oauth, f.keys)
 	if err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()
 	access, refresh := issuedConfidentialTokens(t, f, service, client, basic)
+	otherAccess, _ := issuedConfidentialTokens(t, f, service, other, otherBasic)
 	header, claims := decodeAccessJWT(t, access)
 	if header["typ"] != "at+jwt" || header["alg"] != "ES256" || header["kid"] != "access-initial" || claims["iss"] != f.oauth.Protocol.Issuer.String() ||
 		claims["client_id"] != client.ID || claims["scope"] != "identity:read" || claims["sub"] == "" {
@@ -172,6 +174,55 @@ func TestNativeJWTAccessIssuesVerifiesAndRevokes(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireInvalidResource(t, opaqueVerifier, f.ctx, verified.Claims().JTI)
+	// Another client's genuine JWT is neither visible to nor revocable by
+	// this client; it stays active for its own client.
+	if out, err := service.Introspect(f.ctx, oauth.IntrospectRequest{ClientID: client.ID, ClientAuthentication: basic, Token: otherAccess}); err != nil || out.Active {
+		t.Fatal("another client's JWT active at this client's introspection", err)
+	}
+	if _, err := service.Revoke(f.ctx, oauth.RevokeRequest{ClientID: client.ID, Token: otherAccess, Network: "192.0.2.1", ClientAuthentication: basic}); err != nil && !errors.Is(err, oauth.ErrInvalidRequest) && !errors.Is(err, oauth.ErrInvalidGrant) {
+		t.Fatal("cross-client JWT revoke failed unexpectedly", err)
+	}
+	if out, err := service.Introspect(f.ctx, oauth.IntrospectRequest{ClientID: other.ID, ClientAuthentication: otherBasic, Token: otherAccess}); err != nil || !out.Active {
+		t.Fatal("another client revoked this client's JWT", err)
+	}
+	// Genuinely signed JWTs for the real jti are refused when the audience,
+	// the issuer or the JWT's own exp do not match, though the grant is live.
+	forged := func(change func(*oauth.AccessJWTClaims)) string {
+		t.Helper()
+		c := verified.Claims()
+		c.IssuedAt = time.Now().Truncate(time.Second)
+		c.ExpiresAt = c.IssuedAt.Add(time.Minute)
+		change(&c)
+		wire, _, err := signer.SignAccessJWT(f.ctx, c)
+		if err != nil {
+			t.Fatal("sign forged-claim access JWT", err)
+		}
+		out, err := wire.Reveal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	otherIssuer, err := oauth.NewIssuer("https://other-issuer.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mismatched := map[string]string{
+		"audience mismatch": forged(func(c *oauth.AccessJWTClaims) { c.Audience = []string{"https://other-resource.example"} }),
+		"issuer mismatch":   forged(func(c *oauth.AccessJWTClaims) { c.Issuer = otherIssuer }),
+	}
+	shortLived := forged(func(c *oauth.AccessJWTClaims) { c.ExpiresAt = c.IssuedAt.Add(2 * time.Second) })
+	time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(3 * time.Second)))
+	mismatched["expired but unrevoked"] = shortLived
+	for name, wire := range mismatched {
+		if out, err := service.Introspect(f.ctx, oauth.IntrospectRequest{ClientID: client.ID, ClientAuthentication: basic, Token: wire}); err != nil || out.Active {
+			t.Fatal("mismatched JWT active at introspection", name, err)
+		}
+		requireInvalidResource(t, verifier, f.ctx, wire)
+	}
+	if out, err := service.Introspect(f.ctx, oauth.IntrospectRequest{ClientID: client.ID, ClientAuthentication: basic, Token: access}); err != nil || !out.Active {
+		t.Fatal("genuine JWT lost while its grant is live", err)
+	}
 	// Revoking the jti as an opaque bearer, in either profile, revokes nothing:
 	// the real JWT stays active at introspection and the resource verifier.
 	for name, revoker := range map[string]*oauth.Service{"jwt profile": service, "opaque profile": opaqueService} {

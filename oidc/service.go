@@ -405,9 +405,9 @@ func (s *Service) Discovery(ctx context.Context) (Discovery, error) {
 	return Discovery{core.Metadata, projection}, nil
 }
 
-type JWKS struct {
-	Keys []oauth.PublicSigningKey `json:"keys"`
-}
+// JWKS is the root key-set projection, so the OIDC child and an OAuth-only
+// JWKS route serve byte-identical documents for the same keys.
+type JWKS = oauth.JWKS
 
 func (s *Service) JWKS(ctx context.Context) (JWKS, error) {
 	ctx, stop, err := s.bounded(ctx)
@@ -415,11 +415,7 @@ func (s *Service) JWKS(ctx context.Context) (JWKS, error) {
 		return JWKS{}, err
 	}
 	defer stop()
-	keys, err := s.config.Signing.PublicKeys(ctx)
-	if err != nil {
-		return JWKS{}, err
-	}
-	return JWKS{Keys: keys}, nil
+	return s.config.Signing.JWKS(ctx)
 }
 
 // UserInfo contains the grant subject and only explicitly selected consented

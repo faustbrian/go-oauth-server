@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `JWKS` is now an alias of the root `oauthserver.JWKS`, and `Service.JWKS`
+  serves `SigningService.JWKS`, so an OAuth-only JWKS route and the OIDC
+  child return identical documents. The wire is unchanged.
+
 - Honor registered pairwise selected positive authentication age while retaining
   exact subject policy and the existing current/fresh authentication projection.
 

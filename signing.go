@@ -28,6 +28,13 @@ type PublicSigningKey struct {
 	Y   string `json:"y"`
 }
 
+// JWKS is the RFC 7517 document of every key the durable lifecycle publishes,
+// in its order. The OIDC child and an OAuth-only JWKS route for JWT access
+// both serve it, so their bytes are identical for the same keys.
+type JWKS struct {
+	Keys []PublicSigningKey `json:"keys"`
+}
+
 type signingKey struct {
 	private            *ecdsa.PrivateKey
 	public             PublicSigningKey
@@ -333,6 +340,17 @@ func (s *SigningService) PublicKeys(ctx context.Context) ([]PublicSigningKey, er
 	}
 	return s.lifecycle.PublishSigningKeys(ctx)
 }
+
+// JWKS publishes and projects the lifecycle's public keys. It owns no
+// bound: callers serving it bound ctx themselves.
+func (s *SigningService) JWKS(ctx context.Context) (JWKS, error) {
+	keys, err := s.PublicKeys(ctx)
+	if err != nil {
+		return JWKS{}, err
+	}
+	return JWKS{Keys: keys}, nil
+}
+
 func (s *SigningService) Activate(ctx context.Context, kid string) error {
 	if s == nil || ctx == nil {
 		return ErrInvalidRequest

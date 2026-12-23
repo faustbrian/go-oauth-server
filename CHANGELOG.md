@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `JWKS` and `SigningService.JWKS`, the published key-set document an
+  OAuth-only JWKS route serves for JWT access. It is the same projection the
+  OIDC child serves, byte for byte.
+
 - In the JWT access profile, revocation (form and service) and both
   UserInfo reads admit a compact access JWT besides the opaque form, and
   so does an RFC 8693 access subject; the opaque profile still refuses it.

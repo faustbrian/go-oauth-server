@@ -17,13 +17,15 @@
 #   RACE_MODULES  modules whose tests run with -race
 #   GOSEC_MODULES modules that must pass gosec
 #   API_MODULES   modules whose exported API must stay compatible
-#   TEST_TAGS     build tags for go vet and go test, e.g. "integration"
+#   TEST_TAGS     build tags for go vet and go test, e.g. "integration";
+#                 the environment may set it for one run, as CI does to vet
+#                 the integration build without running its tests
 set -euo pipefail
 
 RACE_MODULES=(. oidc device)
 GOSEC_MODULES=()
 API_MODULES=()
-TEST_TAGS=""
+TEST_TAGS="${TEST_TAGS:-}"
 # false runs build, vet and test per module against its own go.mod, for repos
 # whose modules pin versions that cannot share one workspace.
 WORKSPACE=true

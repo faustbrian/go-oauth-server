@@ -41,7 +41,7 @@ require (
 	github.com/faustbrian/go-migrations/v3 v3.2.2
 	github.com/faustbrian/go-oauth-server v0.0.0-20261224065621-1ff0a683a1a4
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261223020926-d7f98abdf59f
-	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261223020926-d7f98abdf59f
+	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261224065621-02294254d61c
 	github.com/faustbrian/go-organization v0.0.0-20261202083413-04c3c75c2bf0
 	github.com/faustbrian/go-organization/postgres v0.0.0-20261213024008-63f79ab7be5e
 	github.com/faustbrian/go-password/v2 v2.1.0

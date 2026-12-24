@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `Service.AccessSubject` projects the RFC 9068 access-token sub exactly as
+  the ID token sub (bound pairwise or keyed public), never the raw user ID.
+
 - `JWKS` is now an alias of the root `oauthserver.JWKS`, and `Service.JWKS`
   serves `SigningService.JWKS`, so an OAuth-only JWKS route and the OIDC
   child return identical documents. The wire is unchanged.

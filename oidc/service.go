@@ -278,6 +278,13 @@ func (s *Service) subject(in oauth.OIDCClaimsInput) string {
 	return s.publicSubject([]string{in.Issuer.String(), string(in.TenantID), string(in.UserID)})
 }
 
+// AccessSubject is the RFC 9068 access-token sub for the grant: exactly the ID
+// token's sub projection (bound pairwise, or keyed public), never the raw user
+// ID.
+func (s *Service) AccessSubject(in oauth.OIDCClaimsInput) (string, error) {
+	return s.claimSubject(in)
+}
+
 type idClaims struct {
 	Issuer          string   `json:"iss"`
 	Subject         string   `json:"sub"`

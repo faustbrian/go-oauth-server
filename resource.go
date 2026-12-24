@@ -140,6 +140,9 @@ func (ResourcePrincipal) MarshalJSON() ([]byte, error) { return nil, ErrInvalidR
 func (ResourcePrincipal) MarshalText() ([]byte, error) { return nil, ErrInvalidRequest }
 
 // Subject returns nonsecret identity metadata, not an authorization decision.
+// It is the internal user ID for the in-process host application only: never
+// put it in a token, header or any other wire response, where the projected
+// or keyed sub (as in JWT access tokens and introspection) belongs instead.
 func (p ResourcePrincipal) Subject() identity.UserID { return p.subject }
 
 // TenantID returns the immutable configured tenant, never a request override.

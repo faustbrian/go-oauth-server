@@ -387,6 +387,10 @@ type TokenCommand struct {
 	// human grant in encrypted preparation. Adapters must never invoke it during
 	// metadata-only replay/recovery or deliver it before known commitment.
 	OIDC func(context.Context, OIDCClaimsInput) (OIDCClaimsProjection, error)
+	// AccessSubject is the composed OIDC extension's access-token subject
+	// projection, for every grant; nil without one, in which case the native
+	// store derives a keyed opaque subject. Never a raw user ID.
+	AccessSubject func(OIDCClaimsInput) (string, error)
 }
 
 // TokenResult distinguishes fresh known commitment from metadata-only replay
@@ -444,6 +448,9 @@ type Introspector interface {
 type IntrospectionCommand struct {
 	Request IntrospectRequest
 	Client  Client
+	// AccessSubject is the composed OIDC access-subject projection, as on
+	// TokenCommand, so introspection reports the same sub; nil without one.
+	AccessSubject func(OIDCClaimsInput) (string, error)
 }
 
 // IntrospectResult is normal successful inactive metadata or current active
@@ -944,10 +951,14 @@ func (s *Service) tokenWithRequestKey(ctx context.Context, request TokenRequest,
 		return out, err
 	}
 	var issuer func(context.Context, OIDCClaimsInput) (OIDCClaimsProjection, error)
+	var accessSubject func(OIDCClaimsInput) (string, error)
 	if !nilDependency(s.deps.OIDC) {
 		issuer = s.deps.OIDC.Claims
+		if projection, ok := s.deps.OIDC.(OIDCAccessSubject); ok {
+			accessSubject = projection.AccessSubject
+		}
 	}
-	command := TokenCommand{Request: request, Client: client.snapshot(), OIDC: issuer}
+	command := TokenCommand{Request: request, Client: client.snapshot(), OIDC: issuer, AccessSubject: accessSubject}
 	if requestKey == nil {
 		out, err = s.deps.Store.Token(ctx, command)
 	} else if selection == legacyUserAPIKeyExchangeOnly {
@@ -1057,7 +1068,11 @@ func (s *Service) Introspect(ctx context.Context, request IntrospectRequest) (ou
 	if !ok || nilDependency(reader) {
 		return out, ErrUnavailable
 	}
-	out, err = reader.Introspect(ctx, IntrospectionCommand{Request: request, Client: client.snapshot()})
+	command := IntrospectionCommand{Request: request, Client: client.snapshot()}
+	if projection, ok := s.deps.OIDC.(OIDCAccessSubject); ok && !nilDependency(s.deps.OIDC) {
+		command.AccessSubject = projection.AccessSubject
+	}
+	out, err = reader.Introspect(ctx, command)
 	if err != nil || ctx.Err() != nil {
 		return IntrospectResult{}, operationError(ctx, err)
 	}

@@ -21,6 +21,14 @@ type OIDCExtension interface {
 	OIDCDiscovery(context.Context) (OIDCDiscoveryProjection, error)
 }
 
+// OIDCAccessSubject is an optional OIDCExtension capability: the sub an RFC
+// 9068 access token carries, from the same projection as the ID token sub
+// (pairwise, or keyed public), so access token, ID token and UserInfo agree
+// and no access token carries a raw internal user ID.
+type OIDCAccessSubject interface {
+	AccessSubject(OIDCClaimsInput) (string, error)
+}
+
 // NewOIDCScopeCatalog reserves 1..6 unique extension-owned names without giving
 // them OAuth resource semantics. Config.Scopes remains OAuth-only.
 func NewOIDCScopeCatalog(names []string) (ScopeCatalog, error) {

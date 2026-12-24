@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the optional `OIDCAccessSubject` extension capability and
+  `TokenCommand.AccessSubject`: every token grant carries the composed OIDC
+  extension's access-token subject projection, the same one as the ID token
+  sub, so access token, ID token and UserInfo subjects agree.
+
 - Add `SigningAuthority.ActiveKeyID`, the kid this process signs with or ""
   without active custody, so a composition can refuse readiness when the
   durable selection names a key the process cannot sign with.

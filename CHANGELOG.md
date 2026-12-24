@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `SigningAuthority.MaximumTTL`, so a composition can refuse an issuer
+  whose access lifetime exceeds what its authority may sign.
+
 - Add the optional `OIDCAccessSubject` extension capability and
   `TokenCommand.AccessSubject`: every token grant carries the composed OIDC
   extension's access-token subject projection, the same one as the ID token

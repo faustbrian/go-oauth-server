@@ -143,6 +143,16 @@ func (a *SigningAuthority) Activate(kid string) error {
 	return nil
 }
 
+// MaximumTTL is the longest lifetime a token signed by this authority may
+// have. A composition must refuse an issuer whose token lifetime exceeds it,
+// since every signature beyond it fails at issuance.
+func (a *SigningAuthority) MaximumTTL() time.Duration {
+	if a == nil {
+		return 0
+	}
+	return a.maximumTTL
+}
+
 // ActiveKeyID is the kid this process signs with, or "" when it holds no
 // active custody, for example after a restart before keys are re-installed.
 // It is public key identity, never key material. Compare it with the durable

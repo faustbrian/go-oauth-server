@@ -36,3 +36,15 @@ func TestSigningAuthorityActiveKeyID(t *testing.T) {
 		t.Fatal("compromised key still reported active", err)
 	}
 }
+
+// MaximumTTL reports the authority's signing bound, and zero for none.
+func TestSigningAuthorityMaximumTTL(t *testing.T) {
+	var none *oauth.SigningAuthority
+	if none.MaximumTTL() != 0 {
+		t.Fatal("nil authority reported a bound")
+	}
+	authority, err := oauth.NewSigningAuthority(clockFunc(time.Now), 90*time.Second)
+	if err != nil || authority.MaximumTTL() != 90*time.Second {
+		t.Fatal("maximum TTL", err)
+	}
+}

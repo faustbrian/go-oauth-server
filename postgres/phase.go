@@ -64,25 +64,27 @@ func (generatedArtifact) Format(s fmt.State, _ rune) {
 }
 
 type phase struct {
-	store                 *Store
-	client                oauth.Client
-	input                 phaseInput
-	browser               auth.BearerCredential
-	csrf                  session.CSRFToken
-	observation           session.GetResult
-	consentCommand        oauth.ConsentCommand
-	consentUpdate         *oauth.ConsentUpdateExecution
-	clientManagement      *oauth.ClientManagementExecution
-	command               identity.Command
-	declaration, plan     kernel.CommandPlan
-	counters              kernel.CommandCounterPlan
-	registry              *kernel.ContributorRegistry
-	coordinator           *kernel.Coordinator
-	output                preparedOutput
-	applied               bool
-	observedHistory       bool
-	metadataRecovery      bool
-	oidc                  func(context.Context, oauth.OIDCClaimsInput) (oauth.OIDCClaimsProjection, error)
+	store             *Store
+	client            oauth.Client
+	input             phaseInput
+	browser           auth.BearerCredential
+	csrf              session.CSRFToken
+	observation       session.GetResult
+	consentCommand    oauth.ConsentCommand
+	consentUpdate     *oauth.ConsentUpdateExecution
+	clientManagement  *oauth.ClientManagementExecution
+	command           identity.Command
+	declaration, plan kernel.CommandPlan
+	counters          kernel.CommandCounterPlan
+	registry          *kernel.ContributorRegistry
+	coordinator       *kernel.Coordinator
+	output            preparedOutput
+	applied           bool
+	observedHistory   bool
+	metadataRecovery  bool
+	oidc              func(context.Context, oauth.OIDCClaimsInput) (oauth.OIDCClaimsProjection, error)
+	// accessSubject is the composed OIDC access-subject projection, or nil.
+	accessSubject         func(oauth.OIDCClaimsInput) (string, error)
 	device                *deviceParticipant
 	deviceCodes           *devicePreparation
 	apiKeyObservation     *apiKeyCurrentAuthority
@@ -1253,7 +1255,7 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 			if !i.CreatedAt.Before(expires) {
 				return nil, oauth.ErrAccessDenied
 			}
-			subject, err := accessSubject(p.client, i.Grant)
+			subject, err := p.accessSubjectFor(i.Grant)
 			if err != nil {
 				return nil, err
 			}

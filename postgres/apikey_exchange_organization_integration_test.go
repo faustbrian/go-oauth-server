@@ -186,7 +186,7 @@ func TestNativeOrganizationAPIKeyExchangeRetainsOwnerAfterCreatorRemoval(t *test
 	}
 	for _, wire := range []string{firstWire, childWire} {
 		out, err := f.h.service.Introspect(f.h.f.ctx, oauth.IntrospectRequest{ClientID: f.h.client.ID, ClientAuthentication: f.h.basic, Token: wire})
-		if err != nil || !out.Active || out.Subject != "" || out.ClientID != f.h.client.ID || out.Resource != f.h.client.Resource {
+		if err != nil || !out.Active || out.Subject != oauth.ClientSubject(f.h.client.ID) || out.ClientID != f.h.client.ID || out.Resource != f.h.client.Resource {
 			t.Fatal("org integration fabricated a USER subject or lost caller/resource", err)
 		}
 	}

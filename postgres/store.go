@@ -677,6 +677,7 @@ func (s *Store) token(ctx context.Context, c oauth.TokenCommand, requestKey *ide
 	if r.GrantType == oauth.AuthorizationCodeGrant {
 		p.oidc = c.OIDC
 	}
+	p.accessSubject = c.AccessSubject
 	result, err := p.execute(ctx)
 	out = oauth.TokenResult{Outcome: result.Outcome, CommandID: id, Replayed: !p.applied}
 	if err != nil {

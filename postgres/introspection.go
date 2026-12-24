@@ -188,9 +188,20 @@ func (s *Store) Introspect(ctx context.Context, c oauth.IntrospectionCommand) (o
 			return out, oauth.ErrUnavailable
 		}
 	}
-	subject := string(target.Grant.User)
-	if target.Grant.Workload != nil {
-		subject = target.Grant.Workload.ID
+	// Introspection is externally visible: every response reports the same
+	// projected or keyed sub as a JWT access token would, never a raw user ID.
+	// A workload reports its machine identity, which is not a user, and a grant
+	// with no user (an organization key) its client's namespaced subject.
+	subject, err := s.subjectOf(client, target.Grant, c.AccessSubject)
+	if err != nil {
+		return oauth.IntrospectResult{}, introspectionError(ctx, err)
+	}
+	if target.Kind == oauth.TokenAccess {
+		// A JWT access token reports exactly the sub it carries; the lookup
+		// above already verified it.
+		if jwtSubject, ok := s.jwtAccessSubject(ctx, c.Request.Token); ok {
+			subject = jwtSubject
+		}
 	}
 	return oauth.IntrospectResult{Active: true, ClientID: client.ID, Subject: subject, Resource: target.Grant.Resource, Issuer: s.config.Protocol.Issuer, Scopes: scopes, ExpiresAt: target.ExpiresAt}, nil
 }

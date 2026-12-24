@@ -2,6 +2,10 @@ package oauthpostgres
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"slices"
 	"strings"
 	"time"
@@ -76,23 +80,91 @@ func (s *Store) userInfoDigest(token oauth.Token, key oauth.TokenDigestKey) (oau
 	return token.UserInfoLookupDigest(key, s.config.Protocol.Issuer, s.config.Protocol.Environment)
 }
 
-// accessSubject is the RFC 9068 sub. A grant with no user carries the
-// client's namespaced subject. A pairwise client gets the grant's durable
-// pairwise subject, never the raw user ID (RFC 9068 section 6), and a pairwise
-// grant without its binding is refused rather than falling back.
-func accessSubject(client oauth.Client, grant grantRecord) (string, error) {
+// accessSubjectFor is the access-token sub of the phase's grant.
+func (p *phase) accessSubjectFor(grant grantRecord) (string, error) {
+	return p.store.subjectOf(p.client, grant, p.accessSubject)
+}
+
+// subjectOf is the externally visible sub of a grant, in JWT access tokens and
+// every introspection response, with one convention per grant and never a raw
+// user ID:
+//   - a workload: its machine identity;
+//   - no user (an organization key): the client's namespaced subject;
+//   - a user, per AccessSubjectSource: Projected takes exactly the ID token's
+//     sub from the composed OIDC extension and refuses a missing projection;
+//     Keyed refuses a projection and uses a pairwise client's bound subject or
+//     the keyed opaque subject.
+//
+// A pairwise grant without its binding, or a stray binding on another client,
+// is refused rather than falling back, and so is a result equal to the raw
+// user ID.
+func (s *Store) subjectOf(client oauth.Client, grant grantRecord, projection func(oauth.OIDCClaimsInput) (string, error)) (string, error) {
+	if grant.Workload != nil {
+		return grant.Workload.ID, nil
+	}
 	if grant.User == "" {
 		return oauth.ClientSubject(client.ID), nil
 	}
-	if !pairwiseClient(client) {
-		if grant.Subject != nil {
-			return "", oauth.ErrAccessDenied
-		}
-		return string(grant.User), nil
-	}
-	_, subject, err := subjectClaims(client, grant)
+	registration, bound, err := subjectClaims(client, grant)
 	if err != nil {
 		return "", err
 	}
+	var subject string
+	switch s.config.AccessSubjectSource {
+	case AccessSubjectProjected:
+		if projection == nil {
+			return "", oauth.ErrUnavailable
+		}
+		subject, err = projection(oauth.OIDCClaimsInput{Issuer: s.config.Protocol.Issuer, Environment: s.config.Protocol.Environment,
+			TenantID: grant.Tenant, UserID: grant.User, ClientID: client.ID, SubjectRegistration: registration, BoundSubject: bound})
+		if err != nil {
+			return "", oauth.ErrUnavailable
+		}
+	case AccessSubjectKeyed:
+		if projection != nil {
+			return "", oauth.ErrUnavailable
+		}
+		if subject = bound; subject == "" {
+			if subject, err = s.keyedSubject(grant); err != nil {
+				return "", err
+			}
+		}
+	default:
+		return "", oauth.ErrUnavailable
+	}
+	if subject == "" || subject == string(grant.User) {
+		return "", oauth.ErrUnavailable
+	}
 	return subject, nil
+}
+
+// keyedSubject is the opaque per-user sub of an issuer without an OIDC subject
+// projection: HMAC-SHA256 under the dedicated, never-rotated AccessSubjectKey
+// over the issuer, environment, tenant and user, base64url. Without that key
+// nothing is emitted; there is no fallback.
+func (s *Store) keyedSubject(grant grantRecord) (string, error) {
+	if s.config.AccessSubjectKey == ([32]byte{}) {
+		return "", oauth.ErrUnavailable
+	}
+	mac := hmac.New(sha256.New, s.config.AccessSubjectKey[:])
+	for _, value := range []string{"golib-oauth-subject-v1", s.config.Protocol.Issuer.String(), s.config.Protocol.Environment, string(grant.Tenant), string(grant.User)} {
+		var length [4]byte
+		binary.BigEndian.PutUint32(length[:], uint32(len(value)))
+		_, _ = mac.Write(length[:])
+		_, _ = mac.Write([]byte(value))
+	}
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// jwtAccessSubject returns the verified sub of a presented JWT access token,
+// so introspection reports exactly the subject the token carries.
+func (s *Store) jwtAccessSubject(ctx context.Context, wire string) (string, bool) {
+	if !s.jwtAccess() || !strings.Contains(wire, ".") {
+		return "", false
+	}
+	verified, err := s.accessSigner.VerifyAccessJWT(ctx, wire)
+	if err != nil {
+		return "", false
+	}
+	return verified.Claims().Subject, true
 }

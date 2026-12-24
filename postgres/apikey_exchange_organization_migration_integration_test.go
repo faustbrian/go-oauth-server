@@ -56,7 +56,7 @@ func TestNativeOrganizationAPIKeyHistoryGatesActivationAndPreservesPopulatedUSER
 			t.Fatal("org activation did not require both validated checks and nullable USER shape", completed, err)
 		}
 		out, err := h.service.Introspect(h.f.ctx, oauth.IntrospectRequest{ClientID: h.client.ID, ClientAuthentication: h.basic, Token: access})
-		if err != nil || !out.Active || out.Subject != string(h.user) {
+		if err != nil || !out.Active || !opaqueSubject(out.Subject, string(h.user)) {
 			t.Fatal("old USER reader failed during expand/validate rollout", completed, err)
 		}
 	}

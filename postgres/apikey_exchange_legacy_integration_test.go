@@ -153,7 +153,7 @@ func TestNativeLegacyAPIKeyExchangePreservesImportedRootAndModernIssuance(t *tes
 		if i == 1 {
 			expected = child.Scopes
 		}
-		if err != nil || !active.Active || active.Subject != string(h.user) || active.ClientID != h.client.ID || active.Resource != h.client.Resource || !slices.Equal(active.Scopes, expected) {
+		if err != nil || !active.Active || !opaqueSubject(active.Subject, string(h.user)) || active.ClientID != h.client.ID || active.Resource != h.client.Resource || !slices.Equal(active.Scopes, expected) {
 			t.Fatal("legacy source confused key actor, USER owner or owning Basic caller", err)
 		}
 	}

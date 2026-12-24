@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Fix: JWT access tokens carried the raw internal user ID as `sub` for
+  every non-pairwise grant (introduced with native JWT access issuance). The
+  sub is now the composed OIDC extension's projection when one is composed,
+  so it equals the ID token sub, or otherwise a keyed opaque subject under
+  the new dedicated `Config.AccessSubjectKey`. A projection that returns the
+  raw user ID is refused rather than issued. Every introspection response (access, JWT or opaque, and refresh)
+  now reports that same sub instead of the raw user ID, with one convention
+  per grant across issuance and introspection: a workload is its machine
+  identity (in JWT access tokens too, which previously carried
+  `client:<id>`), and a grant with no user is `client:<id>` (introspection
+  previously reported none).
+  Tokens issued by the earlier native JWT access code keep their raw `sub`
+  until they expire, at most `AccessTTL` (5 minutes or less); no new token
+  carries it.
+  Breaking: `AccessSubjectSource` is required with JWT access or owning-client
+  introspection. `AccessSubjectProjected` takes every sub from the composed
+  OIDC extension and refuses a request without it; `AccessSubjectKeyed` uses
+  `AccessSubjectKey` and refuses a projection. Like the key, never change it:
+  adding or removing an OIDC child then cannot silently re-identify users.
+  Breaking: `AccessSubjectKey` is required with `AccessSubjectKeyed`, with no
+  fallback or derivation from another key. It must never rotate, because a new key
+  re-identifies every user to every client.
+
 - Issue RFC 9068 JWT access tokens when `Protocol.AccessFormat` is
   `AccessFormatJWT`, signed by the required `Config.AccessSigning` authority
   through the store's own signing lifecycle. The JWT's `jti` is the durable

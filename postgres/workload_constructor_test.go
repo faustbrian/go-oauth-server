@@ -147,7 +147,7 @@ func workloadConstructorConfig(t *testing.T) (oauthpostgres.Config, *keyring.Pro
 	if err != nil {
 		t.Fatal(err)
 	}
-	return oauthpostgres.Config{
+	return oauthpostgres.Config{AccessSubjectKey: [32]byte{0x5a, 0x17}, AccessSubjectSource: oauthpostgres.AccessSubjectKeyed,
 		Schema: "oauth_store", Protocol: oauth.Config{AccessFormat: oauth.AccessFormatOpaque, Issuer: issuer, Environment: "constructor-test", Resource: client.Resource, Scopes: scopes, Clients: []oauth.Client{client}, ClientSecrets: []oauth.ClientSecretVerifier{verifier}, Clock: clock.System{}, MaximumDuration: 4 * time.Second, CodeTTL: time.Minute, ContinuationTTL: time.Minute, AccessTTL: time.Minute, RefreshTTL: time.Hour},
 		WorkloadAuthority: oauthpostgres.WorkloadAuthorityConfig{GlobalAuthorityID: "deployment", PolicyNamespace: "oauth-workloads"},
 		TokenKeys:         []oauth.TokenDigestKey{tokenKey}, ActiveTokenKeyVersion: 1, IntentKey: [32]byte{8}, ActiveEnvelopeKeyID: "oauth-envelope", PolicyID: "oauth-native",

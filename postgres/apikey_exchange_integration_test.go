@@ -69,7 +69,7 @@ func TestNativeAPIKeyExchangePreservesUserOwnerKeyActorAndRootRevocation(t *test
 	}
 	for _, token := range wires {
 		out, err := h.service.Introspect(h.f.ctx, oauth.IntrospectRequest{ClientID: h.client.ID, ClientAuthentication: h.basic, Token: token})
-		if err != nil || !out.Active || out.Subject != string(h.user) || out.ClientID != h.client.ID || out.Resource != h.client.Resource || !slices.Equal(out.Scopes, []string{"identity:read"}) {
+		if err != nil || !out.Active || !opaqueSubject(out.Subject, string(h.user)) || out.ClientID != h.client.ID || out.Resource != h.client.Resource || !slices.Equal(out.Scopes, []string{"identity:read"}) {
 			t.Fatal("actual key descendant lost user/caller/resource separation", err)
 		}
 	}

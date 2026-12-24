@@ -114,7 +114,36 @@ type Config struct {
 	// store has one active-key selection for every signed artifact, so pass
 	// the same authority the OIDC and session-access signers use over it.
 	AccessSigning *oauth.SigningAuthority
+	// AccessSubjectKey keys the opaque sub this store emits when no composed
+	// OIDC projection supplies one, in JWT access tokens and introspection, so
+	// no response carries a raw user ID. It is required with JWT access or
+	// owning-client introspection. It must never rotate: a new key silently
+	// re-identifies every user to every client. It is dedicated, never a
+	// digest, intent, envelope or signing key.
+	AccessSubjectKey [32]byte
+	// AccessSubjectSource binds where every external sub comes from and is
+	// required with JWT access or owning-client introspection. Projected takes
+	// it from the composed OIDC extension (the ID token sub) and refuses any
+	// command without that projection; Keyed derives it from AccessSubjectKey
+	// and refuses a projection. Like the key, it must never change: adding or
+	// removing an OIDC child cannot then silently re-identify users.
+	// Pairing: with Projected, compose the core Service WithOIDC using an
+	// extension that implements oauthserver.OIDCAccessSubject (the oidc
+	// package's Service does); with Keyed, compose no such extension. The
+	// store cannot see the composition, so a mismatch fails closed per request
+	// (Unavailable at JWT issuance and introspection), never silently.
+	AccessSubjectSource AccessSubjectSource
 }
+
+// AccessSubjectSource selects the store's single external-subject source.
+type AccessSubjectSource uint8
+
+const (
+	// AccessSubjectProjected takes every sub from the composed OIDC extension.
+	AccessSubjectProjected AccessSubjectSource = iota + 1
+	// AccessSubjectKeyed derives every sub from the dedicated AccessSubjectKey.
+	AccessSubjectKeyed
+)
 
 // Format redacts keys, correlated deployment scopes and policy dependencies.
 func (Config) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte("oauthpostgres.Config(redacted)")) }
@@ -295,7 +324,9 @@ func newStore(pool *database.Pool, c Config, keys *keyring.Provider, organizatio
 		// selected identity here, not an alias to caller-owned personal defaults.
 		c.ProfileUserInfo = &ProfileUserInfoConfig{ProfileSchema: c.ProfileUserInfo.ProfileSchema}
 	}
-	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (c.AccessSigning != nil) {
+	if (protocol.AccessFormat == oauth.AccessFormatJWT) != (c.AccessSigning != nil) ||
+		(protocol.AccessFormat == oauth.AccessFormatJWT || protocol.OwningClientIntrospection) && c.AccessSubjectSource == 0 ||
+		c.AccessSubjectSource > AccessSubjectKeyed || c.AccessSubjectSource == AccessSubjectKeyed && c.AccessSubjectKey == [32]byte{} {
 		return nil, oauth.ErrInvalidRequest
 	}
 	s := &Store{pool: pool, config: c, schema: pgx.Identifier{c.Schema}.Sanitize(), profiles: profiles, organizationAPIKeyID: organizationID}

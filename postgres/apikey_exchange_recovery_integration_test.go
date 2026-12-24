@@ -235,7 +235,7 @@ func TestNativeAPIKeyExchangeRecoveryNeverRedeliversOrRenewsSource(t *testing.T)
 		t.Fatal("original earlier source observation has not actually expired", err)
 	}
 	active, err := h.service.Introspect(h.f.ctx, oauth.IntrospectRequest{ClientID: h.client.ID, ClientAuthentication: h.basic, Token: knownAccess})
-	if err != nil || !active.Active || active.Subject != string(h.user) {
+	if err != nil || !active.Active || !opaqueSubject(active.Subject, string(h.user)) {
 		t.Fatal("genuine later source observation did not permit still-current key-derived access", err)
 	}
 	childRequest := request

@@ -140,6 +140,21 @@ func TestNativeJWTAccessIssuesVerifiesAndRevokes(t *testing.T) {
 	if err != nil || !introspected.Active || introspected.ClientID != client.ID {
 		t.Fatal("JWT access not active in native introspection", err)
 	}
+	// No JWT access token carries a raw internal user ID: without an OIDC
+	// projection the sub is the keyed opaque subject, and introspection
+	// reports exactly the sub the token carries.
+	var user string
+	if err := f.pool.Raw().QueryRow(f.ctx, "SELECT DISTINCT user_id FROM oauth_store.grants").Scan(&user); err != nil || user == "" {
+		t.Fatal("grant user unavailable", err)
+	}
+	sub, _ := claims["sub"].(string)
+	if sub == "" || sub == user || strings.Contains(sub, user) || len(sub) != 43 || introspected.Subject != sub {
+		t.Fatal("JWT access sub is raw, unkeyed or disagrees with introspection", sub, introspected.Subject)
+	}
+	// Introspecting the opaque refresh token reports the same keyed sub.
+	if out, err := service.Introspect(f.ctx, oauth.IntrospectRequest{ClientID: client.ID, ClientAuthentication: basic, Token: refresh}); err != nil || !out.Active || out.Subject != sub {
+		t.Fatal("refresh introspection sub is raw or differs from the access sub", out.Subject, err)
+	}
 	// The jti alone is the durable identity, not a second credential.
 	if out, err := service.Introspect(f.ctx, oauth.IntrospectRequest{ClientID: client.ID, ClientAuthentication: basic, Token: verified.Claims().JTI}); err != nil || out.Active {
 		t.Fatal("bare jti accepted as JWT-profile access", err)
@@ -283,7 +298,31 @@ func TestNativeJWTAccessRequiresExactlyItsSigningAuthority(t *testing.T) {
 	if _, err := oauthpostgres.NewStore(f.pool, jwt, f.keys); err != nil {
 		t.Fatal("JWT access store with its authority", err)
 	}
+
+	// A store that can emit a subject (JWT access or introspection) requires
+	// its bound subject source, and the keyed source its dedicated key.
+	for name, config := range map[string]oauthpostgres.Config{"jwt": jwt, "introspection": f.oauth} {
+		if name == "introspection" {
+			config.Protocol.OwningClientIntrospection = true
+		}
+		noKey := config
+		noKey.AccessSubjectKey = [32]byte{}
+		if _, err := oauthpostgres.NewStore(f.pool, noKey, f.keys); !errors.Is(err, oauth.ErrInvalidRequest) {
+			t.Fatal("keyed subject source composed without AccessSubjectKey", name, err)
+		}
+		noSource := config
+		noSource.AccessSubjectSource = 0
+		if _, err := oauthpostgres.NewStore(f.pool, noSource, f.keys); !errors.Is(err, oauth.ErrInvalidRequest) {
+			t.Fatal("store that can emit a subject composed without AccessSubjectSource", name, err)
+		}
+	}
 	if !slices.Contains([]oauth.AccessFormat{oauth.AccessFormatOpaque, oauth.AccessFormatJWT}, f.oauth.Protocol.AccessFormat) {
 		t.Fatal("fixture access format unset")
 	}
+}
+
+// opaqueSubject reports whether an externally visible sub is a keyed or
+// projected opaque subject rather than the raw internal user ID.
+func opaqueSubject(subject, user string) bool {
+	return len(subject) == 43 && subject != user && !strings.Contains(subject, user)
 }

@@ -1081,7 +1081,9 @@ func (s *Service) Introspect(ctx context.Context, request IntrospectRequest) (ou
 	}
 	scopes, err := validatedScopes(out.Scopes)
 	now := s.config.Clock.Now()
-	subjectValid := out.Subject == "" || identifier(out.Subject)
+	// The namespaced client subject is valid only for this client, as in JWT
+	// access tokens; every other subject must be an identifier.
+	subjectValid := out.Subject == "" || validAccessSubject(out.Subject, client.ID)
 	if err != nil || !scopeSubset(scopes, client.Scopes) || out.ClientID != client.ID || !subjectValid || out.Resource != client.Resource || out.Issuer != s.config.Issuer || !now.Before(out.ExpiresAt) || out.ExpiresAt.After(now.Add(s.config.RefreshTTL)) || out.ExpiresAt.Year() > 9999 {
 		return IntrospectResult{}, ErrUnavailable
 	}

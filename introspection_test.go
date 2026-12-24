@@ -123,7 +123,7 @@ func TestIntrospectionRejectsPublicMissingReadersAndInvalidAdapterDisclosure(t *
 	config, secret := confidentialCoreConfig(t)
 	config.OwningClientIntrospection = true
 	r := oauth.IntrospectRequest{ClientID: config.Clients[0].ID, Token: strings.Repeat("A", 43), ClientAuthentication: mustClientAuth(t, config.Clients[0].ID, secret)}
-	for _, invalid := range []string{"client", "subject", "resource", "issuer", "scope", "expiry", "error", "panic", "canceled"} {
+	for _, invalid := range []string{"client", "subject", "non-identifier-subject", "foreign-client-subject", "resource", "issuer", "scope", "expiry", "error", "panic", "canceled"} {
 		t.Run(invalid, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -134,6 +134,10 @@ func TestIntrospectionRejectsPublicMissingReadersAndInvalidAdapterDisclosure(t *
 					out.ClientID = "foreign"
 				case "subject":
 					out.Subject = "\x00"
+				case "non-identifier-subject":
+					out.Subject = "user:1"
+				case "foreign-client-subject":
+					out.Subject = oauth.ClientSubject("foreign")
 				case "resource":
 					out.Resource = "https://foreign.example"
 				case "issuer":
@@ -159,7 +163,21 @@ func TestIntrospectionRejectsPublicMissingReadersAndInvalidAdapterDisclosure(t *
 			if err == nil || got.Active || got.ClientID != "" || got.Scopes != nil || strings.Contains(err.Error(), "private") {
 				t.Fatal("unsafe adapter result exposed", err)
 			}
+			if strings.HasSuffix(invalid, "subject") && !errors.Is(err, oauth.ErrUnavailable) {
+				t.Fatal("invalid subject not refused as unavailable", invalid, err)
+			}
 		})
+	}
+	// The namespaced subject of the introspecting client itself is accepted.
+	store.read = func(context.Context, oauth.IntrospectionCommand) (oauth.IntrospectResult, error) {
+		return oauth.IntrospectResult{Active: true, ClientID: r.ClientID, Subject: oauth.ClientSubject(r.ClientID), Resource: config.Resource, Issuer: config.Issuer, Scopes: []string{"identity:read"}, ExpiresAt: now.Add(time.Minute)}, nil
+	}
+	own, err := oauth.NewService(config, oauth.Dependencies{Sessions: sessions, Store: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := own.Introspect(context.Background(), r); err != nil || !got.Active || got.Subject != oauth.ClientSubject(r.ClientID) {
+		t.Fatal("own client subject refused", got.Subject, err)
 	}
 }
 

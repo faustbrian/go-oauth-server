@@ -188,7 +188,7 @@ func TestNativeSessionAccessExchangeCommitsJWTOnceAndReplaysOnlyMetadata(t *test
 	})
 
 	t.Run("resource verification retains the original cutoff", func(t *testing.T) {
-		checkSessionAccessResourceRevocation(t, f, owner, issuerClock, wire, issued.ExpiresAt)
+		checkSessionAccessResourceRevocation(t, f, owner, issuerClock, wire, issued.ExpiresAt, source.UserID)
 	})
 }
 
@@ -202,7 +202,7 @@ func (c *sessionAccessFixtureClock) Now() time.Time {
 }
 
 func checkSessionAccessResourceRevocation(t *testing.T, f authenticatedPasswordFixture, owner *oauthpostgres.SessionAccessService,
-	issuerClock *sessionAccessFixtureClock, wire string, expiry time.Time) {
+	issuerClock *sessionAccessFixtureClock, wire string, expiry time.Time, user identity.UserID) {
 	t.Helper()
 	scopes, err := oauth.NewScopeCatalog([]string{"identity:read"})
 	if err != nil {
@@ -224,7 +224,7 @@ func checkSessionAccessResourceRevocation(t *testing.T, f authenticatedPasswordF
 	start := issuerClock.Now().Truncate(time.Microsecond)
 	issuerClock.fixed.Store(&start)
 	principal, err := cached.Verify(f.ctx, request)
-	if err != nil || principal.TenantID() != f.tenant || principal.Subject() == "" || principal.RequireScope(request.Scope) != nil ||
+	if err != nil || principal.TenantID() != f.tenant || string(principal.Subject()) != string(user) || principal.RequireScope(request.Scope) != nil ||
 		principal.ValidUntil().After(start.Add(20*time.Second)) || !principal.ValidUntil().Before(expiry) {
 		t.Fatal("unexpired JWT did not produce bounded current resource authority", err)
 	}

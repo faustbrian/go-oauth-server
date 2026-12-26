@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	oauth "github.com/faustbrian/go-oauth-server"
@@ -139,5 +140,90 @@ func TestOrganizationDeletionRevokesOrganizationAPIKeyGrants(t *testing.T) {
 	cancel()
 	if _, err := applyOrganizationDeletion(t, cancelled, f, server, scope); !errors.Is(err, context.Canceled) {
 		t.Fatal("a cancelled pass was not the caller's cause", err)
+	}
+}
+
+// An organization API-key exchange racing the archive cannot leave a grant
+// behind an applied acknowledgement: the exchange's FOR SHARE on the
+// organization row waits for the uncommitted archive, then finds the
+// organization archived and is refused, and the sweep revokes the grant
+// issued before the archive.
+func TestOrganizationDeletionRacingExchangeCannotSurviveTheArchive(t *testing.T) {
+	f := organizationAPIKeyExchangeFixture(t)
+	ctx := f.h.f.ctx
+	request := func(wire string) oauth.TokenRequest {
+		return oauth.TokenRequest{GrantType: oauth.TokenExchangeGrant, ClientID: f.h.client.ID, ClientAuthentication: f.h.basic, SubjectToken: wire, SubjectTokenType: oauth.APIKeyTokenType, Resource: f.h.client.Resource, Scopes: []string{"identity:read"}, Network: "192.0.2.10"}
+	}
+	_, early := createOrganizationExchangeSource(t, f, "org-race-early")
+	issued, err := f.h.service.Token(ctx, request(early))
+	if err != nil {
+		t.Fatal("issue the grant before the archive", err)
+	}
+	access, err := issued.AccessToken.Reveal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, racing := createOrganizationExchangeSource(t, f, "org-race-racing")
+	archive, err := f.h.f.pool.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = archive.Rollback(ctx) }()
+	if _, err := archive.Exec(ctx, `UPDATE organization.organizations SET state='archived' WHERE tenant_id=$1 AND organization_id=$2`, string(f.h.f.tenant), string(f.id)); err != nil {
+		t.Fatal("hold the uncommitted archive", err)
+	}
+	var archiver int
+	if err := archive.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&archiver); err != nil {
+		t.Fatal(err)
+	}
+	type outcome struct {
+		token oauth.Token
+		err   error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		got, err := f.h.service.Token(ctx, request(racing))
+		done <- outcome{got.AccessToken, err}
+	}()
+	// The racing exchange must be waiting on the archive's row lock.
+	blocked := false
+	for range 200 {
+		if err := f.h.f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity a WHERE a.wait_event_type='Lock' AND $1=ANY(pg_catalog.pg_blocking_pids(a.pid)))`, archiver).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case got := <-done:
+			t.Fatal("the racing exchange finished without waiting for the archive", got.err)
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	if !blocked {
+		t.Fatal("the racing exchange never waited on the organization row")
+	}
+	if err := archive.Commit(ctx); err != nil {
+		t.Fatal("commit the archive", err)
+	}
+	// The definite refusal of an inactive organization source, not a timeout
+	// or an unrelated failure.
+	if raced := <-done; !errors.Is(raced.err, oauth.ErrInvalidGrant) || raced.token != (oauth.Token{}) {
+		t.Fatal("the exchange racing the archive was not refused as an invalid grant", raced.err)
+	}
+	consumer, err := oauthpostgres.NewOrganizationDeletionConsumer(ctx, f.h.f.pool, oauthpostgres.OrganizationDeletionConfig{Schema: "oauth_store", Consumer: oauthpostgres.OrganizationDeletionOAuthServerConsumerID, APIKeyExchange: true, EvidenceKey: organizationDeletionKey(t), Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := applyOrganizationDeletion(t, ctx, f, consumer, organizationDeletionScope(t, f))
+	if err != nil || got.Remaining || got.Revoked != 1 || got.Acknowledgement.Record().Status != identity.LifecycleAcknowledgementApplied {
+		t.Fatal("the sweep did not revoke the one pre-archive grant and acknowledge applied", got, err)
+	}
+	var active int
+	if err := f.h.f.pool.Raw().QueryRow(ctx, `SELECT count(*) FROM oauth_store.grants WHERE api_key_source#>>'{Owner,OrganizationID}'=$1 AND state='active'`, string(f.id)).Scan(&active); err != nil || active != 0 {
+		t.Fatal("an organization grant survived the applied acknowledgement", err, active)
+	}
+	if out, err := f.h.service.Introspect(ctx, oauth.IntrospectRequest{ClientID: f.h.client.ID, ClientAuthentication: f.h.basic, Token: access}); err != nil || out.Active {
+		t.Fatal("the pre-archive token still introspects active", err)
 	}
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Session-access JWTs no longer carry `owner_kind`, `owner_id`, `actor_kind`,
+  `actor_id` or a membership `user_id`: no claim names the internal user, and
+  the verifier takes the owner and actor from the durable grant. A token that
+  still carries any of these claims is refused by the closed claim decoder,
+  so tokens issued before this change stop verifying.
+
 - Add `OrganizationDeletionConsumer`, the organization deletion consumers
   `oauth-server` and `oauth-server/oidc`. The `oauth-server` consumer revokes
   the grants the organization's authority issued: those of its API-key

@@ -127,7 +127,7 @@ func TestNativeSessionAccessExchangeCommitsJWTOnceAndReplaysOnlyMetadata(t *test
 	claims := readSessionAccessJWTClaims(t, wire, key)
 	if claims.Issuer != f.oauth.Protocol.Issuer.String() || claims.Audience != f.oauth.Protocol.Resource ||
 		claims.Environment != f.oauth.Protocol.Environment || claims.ClientID != "public-web" || claims.Purpose != "session_access" ||
-		claims.GrantID != prepared.GrantID || claims.TenantID != string(f.tenant) || claims.OwnerID != string(source.UserID) ||
+		claims.GrantID != prepared.GrantID || claims.TenantID != string(f.tenant) || claims.OwnerID != "" ||
 		claims.Subject == "" || claims.Subject == string(source.UserID) ||
 		!slices.Equal(claims.Scopes, issued.Scopes) || claims.ExpiresAt != issued.ExpiresAt.Unix() ||
 		claims.ExpiresAt <= claims.IssuedAt || claims.ExpiresAt-claims.IssuedAt > int64(lifetime/time.Second) ||
@@ -310,19 +310,20 @@ func readSessionAccessExchangeState(t *testing.T, f authenticatedPasswordFixture
 }
 
 type sessionAccessJWTFixtureClaims struct {
-	Issuer      string   `json:"iss"`
-	Audience    string   `json:"aud"`
-	Environment string   `json:"environment"`
-	Subject     string   `json:"sub"`
-	TenantID    string   `json:"tenant_id"`
-	OwnerID     string   `json:"owner_id"`
-	ClientID    string   `json:"client_id"`
-	GrantID     string   `json:"jti"`
-	Purpose     string   `json:"purpose"`
-	IssuedAt    int64    `json:"iat"`
-	ExpiresAt   int64    `json:"exp"`
-	Scopes      []string `json:"scopes"`
-	Root        struct {
+	Issuer      string `json:"iss"`
+	Audience    string `json:"aud"`
+	Environment string `json:"environment"`
+	Subject     string `json:"sub"`
+	TenantID    string `json:"tenant_id"`
+	// OwnerID must stay absent: no claim names the internal user.
+	OwnerID   string   `json:"owner_id"`
+	ClientID  string   `json:"client_id"`
+	GrantID   string   `json:"jti"`
+	Purpose   string   `json:"purpose"`
+	IssuedAt  int64    `json:"iat"`
+	ExpiresAt int64    `json:"exp"`
+	Scopes    []string `json:"scopes"`
+	Root      struct {
 		SessionID string `json:"session_id"`
 		FamilyID  string `json:"family_id"`
 	} `json:"root"`

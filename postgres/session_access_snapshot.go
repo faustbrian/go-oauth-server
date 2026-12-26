@@ -1,8 +1,6 @@
 package oauthpostgres
 
 import (
-	"github.com/faustbrian/go-authorization/v3"
-	identity "github.com/faustbrian/go-identity"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 	organization "github.com/faustbrian/go-organization"
@@ -44,8 +42,6 @@ func (s *Store) sessionAccessSnapshot(g grantRecord, subject string, grantVersio
 	return sessionAccessClaims{
 		Issuer: s.config.Protocol.Issuer.String(), Environment: s.config.Protocol.Environment,
 		Audience: g.Resource, Subject: subject, TenantID: g.Tenant,
-		OwnerKind: authorization.SubjectUser, OwnerID: g.User,
-		ActorKind: authorization.SubjectUser, ActorID: identity.ActorID(g.User),
 		ClientID: g.ClientID, ClientVersion: g.ClientVersion,
 		GrantID: g.ID, GrantVersion: grantVersion,
 		ConsentID: g.ConsentID, ConsentVersion: consentVersion, ConsentGeneration: g.ConsentGeneration,
@@ -58,6 +54,6 @@ func (s *Store) sessionAccessSnapshot(g grantRecord, subject string, grantVersio
 		},
 		SigningCompromiseEpoch: 1, Purpose: "session_access", IssuedAt: g.CreatedAt.Unix(),
 		ExpiresAt: g.ExpiresAt.Unix(), Scopes: g.Scopes,
-		Membership: g.SessionMembership,
+		Membership: claimMembership(g.SessionMembership),
 	}, nil
 }

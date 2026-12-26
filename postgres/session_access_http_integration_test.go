@@ -270,7 +270,7 @@ func TestNativeSessionAccessHTTPCommitsJWTOnceAndRetriesOnlyMetadata(t *testing.
 	claims := readSessionAccessJWTClaims(t, first.AccessToken, key)
 	if claims.GrantID != prepared.GrantID || claims.Issuer != origin.String() || claims.Audience != f.oauth.Protocol.Resource ||
 		claims.Environment != f.oauth.Protocol.Environment || claims.TenantID != string(f.tenant) || claims.ClientID != "public-web" ||
-		claims.Purpose != "session_access" || claims.OwnerID == "" || claims.Subject == "" || claims.Subject == claims.OwnerID ||
+		claims.Purpose != "session_access" || claims.OwnerID != "" || claims.Subject == "" ||
 		claims.Root.SessionID == "" || claims.Root.FamilyID == "" || claims.Parent != claims.Root ||
 		claims.ExpiresAt != first.ExpiresAt.Unix() || !slices.Equal(claims.Scopes, first.Scopes) {
 		t.Fatal("HTTP mapping changed the fixed native JWT profile or source provenance")
@@ -293,7 +293,7 @@ func TestNativeSessionAccessHTTPCommitsJWTOnceAndRetriesOnlyMetadata(t *testing.
 		t.Fatal(err)
 	}
 	principal, err := verifier.Verify(f.ctx, oauth.ResourceVerifyRequest{AccessToken: first.AccessToken, Scope: "identity:read"})
-	if err != nil || principal.TenantID() != f.tenant || string(principal.Subject()) != claims.OwnerID || principal.RequireScope("identity:read") != nil {
+	if err != nil || principal.TenantID() != f.tenant || principal.Subject() == "" || string(principal.Subject()) == claims.Subject || principal.RequireScope("identity:read") != nil {
 		t.Fatal("JWT delivered over HTTPS did not verify against genuine current native authority", err)
 	}
 	status, replayPayload := invoke(selected, nil)

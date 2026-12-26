@@ -57,7 +57,7 @@ func TestNativeMembershipSessionAccessSnapshotBindsOriginalEpochs(t *testing.T) 
 	}
 	grant.SessionMembership = &source
 	claims, err := store.sessionAccessSnapshot(grant, "opaque-human", 1, 1)
-	if err != nil || claims.Membership == nil || *claims.Membership != source {
+	if err != nil || claims.Membership == nil || *claims.Membership != *claimMembership(&source) {
 		t.Fatal("native JWT did not bind original membership and owner epochs", err)
 	}
 	wire, err := encodeSessionAccessClaims(claims)

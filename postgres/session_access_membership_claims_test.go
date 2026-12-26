@@ -9,7 +9,8 @@ func TestNativeMembershipSessionAccessClaimsPreserveOriginalProvenance(t *testin
 	}
 	// This is an issuer-owned projection, not evidence that the values are
 	// current. Issuance must independently bind these exact native owner epochs.
-	wire := append(base[:len(base)-1], []byte(`,"membership":{"tenant_id":"tenant-fictional","organization_id":"organization-fictional","user_id":"user-fictional","organization_version":7,"organization_credential_version":3,"member_version":5,"authorization_version":9}}`)...)
+	// It names no user; the member is the durable grant user.
+	wire := append(base[:len(base)-1], []byte(`,"membership":{"tenant_id":"tenant-fictional","organization_id":"organization-fictional","organization_version":7,"organization_credential_version":3,"member_version":5,"authorization_version":9}}`)...)
 	claims, err := decodeSessionAccessClaims(wire)
 	if err != nil {
 		t.Fatal("explicit native member-bound claims are not supported", err)

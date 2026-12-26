@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/faustbrian/go-authorization/v3"
 	oauth "github.com/faustbrian/go-oauth-server"
 )
 
@@ -19,8 +18,6 @@ func sessionAccessClaimsFixture() sessionAccessClaims {
 	return sessionAccessClaims{
 		Issuer: "https://issuer.example", Environment: "test", Audience: "https://resource.example",
 		Subject: "opaque-subject-fictional", TenantID: "tenant-fictional",
-		OwnerKind: authorization.SubjectUser, OwnerID: "user-fictional",
-		ActorKind: authorization.SubjectUser, ActorID: "user-fictional",
 		ClientID: "public-browser-fictional", ClientVersion: 2,
 		GrantID: "grant-fictional", GrantVersion: 1,
 		ConsentID: "consent-fictional", ConsentVersion: 5, ConsentGeneration: 6,
@@ -55,10 +52,10 @@ func TestSessionAccessClaimsCanonicalRoundTripAndOwnership(t *testing.T) {
 	if got.Subject != want.Subject || !slices.Equal(got.Scopes, want.Scopes) {
 		t.Fatal("decoded claims retained borrowed wire")
 	}
-	if got.Subject == string(got.OwnerID) {
-		t.Fatal("opaque issuer subject was replaced with the user identifier")
+	if bytes.Contains(wire, []byte("owner")) || bytes.Contains(wire, []byte("actor")) || bytes.Contains(wire, []byte("user_id")) {
+		t.Fatal("session access claims named the internal user")
 	}
-	if rendered := fmt.Sprintf("%+v %#v", got, got); strings.Contains(rendered, string(got.OwnerID)) || strings.Contains(rendered, got.GrantID) {
+	if rendered := fmt.Sprintf("%+v %#v", got, got); strings.Contains(rendered, got.GrantID) {
 		t.Fatal("diagnostic formatting disclosed correlated claims")
 	}
 }
@@ -74,11 +71,6 @@ func TestSessionAccessClaimsRejectIncompleteOrOutOfProfileValues(t *testing.T) {
 		{"audience-missing", func(c *sessionAccessClaims) { c.Audience = "" }},
 		{"subject-missing", func(c *sessionAccessClaims) { c.Subject = "" }},
 		{"tenant-missing", func(c *sessionAccessClaims) { c.TenantID = "" }},
-		{"owner-missing", func(c *sessionAccessClaims) { c.OwnerID = "" }},
-		{"owner-not-user", func(c *sessionAccessClaims) { c.OwnerKind = "organization" }},
-		{"actor-missing", func(c *sessionAccessClaims) { c.ActorID = "" }},
-		{"actor-not-user", func(c *sessionAccessClaims) { c.ActorKind = "workload" }},
-		{"actor-not-self", func(c *sessionAccessClaims) { c.ActorID = "other-user-fictional" }},
 		{"client-missing", func(c *sessionAccessClaims) { c.ClientID = "" }},
 		{"client-version-missing", func(c *sessionAccessClaims) { c.ClientVersion = 0 }},
 		{"grant-missing", func(c *sessionAccessClaims) { c.GrantID = "" }},
@@ -217,5 +209,24 @@ func assertSessionAccessClaimsDenied(t *testing.T, wire []byte) {
 	}
 	if err.Error() != oauth.ErrInvalidRequest.Error() {
 		t.Fatal("invalid claim details escaped in the public error")
+	}
+}
+
+// A token from before the fix, or a forged one, that still names the
+// internal user as owner or actor is refused by the closed decoder.
+func TestSessionAccessClaimsRefuseRawUserClaims(t *testing.T) {
+	wire, err := encodeSessionAccessClaims(sessionAccessClaimsFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, extra := range map[string]string{
+		"owner":           `"owner_id":"user-fictional","owner_kind":"user",`,
+		"actor":           `"actor_id":"user-fictional","actor_kind":"user",`,
+		"membership-user": `"membership":{"tenant_id":"tenant-fictional","organization_id":"org-fictional","user_id":"user-fictional","organization_version":1,"organization_credential_version":1,"member_version":1,"authorization_version":1},`,
+	} {
+		legacy := append([]byte("{"+extra), wire[1:]...)
+		if _, err := decodeSessionAccessClaims(legacy); err == nil {
+			t.Fatal("session access claims accepted a raw user claim", name)
+		}
 	}
 }

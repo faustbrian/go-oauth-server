@@ -66,12 +66,16 @@ func (UserAnonymizeResult) Format(s fmt.State, _ rune) {
 }
 
 // UserAnonymizeConfig is trusted composition input. Consumer is one of the two
-// consumer IDs; Schema is the OAuth schema holding its storage. The frozen
+// consumer IDs. Schema is the OAuth schema holding the checkpoint, and with
+// RetainedSchemas lists every composed user-bearing OAuth schema, such as a
+// retained user API-key exchange history beside the OIDC schema: each is
+// swept and one combined acknowledgement is recorded. The frozen
 // manifest must select this exact contract and retention revision. Keep
 // original evidence keys while their checkpoints remain readable.
 // MaximumDuration is 1ms..5s.
 type UserAnonymizeConfig struct {
 	Schema                 string
+	RetainedSchemas        []string
 	Consumer               string
 	MaximumDuration        time.Duration
 	ConsumerContract       kernel.StatusConsumerContract
@@ -103,14 +107,16 @@ func (UserAnonymizeConfig) Format(s fmt.State, _ rune) {
 //
 // What is erased is decided from installed storage, never from selected
 // features: a deselected feature's rows are still erased. The grants,
-// artifacts, consents and checkpoint tables must be installed, else the
-// consumer is unavailable; every other table is erased when installed.
-// Consents are revoked under the consent-withdrawal history and deleted
-// without it, when nothing references them.
+// artifacts tables of every swept schema and the checkpoint table of the
+// first must be installed, else the consumer is unavailable; every other
+// table is erased when installed. Consents are revoked under the
+// consent-withdrawal history and deleted without it, when nothing
+// references them. Every composed user-bearing schema is swept and one
+// combined acknowledgement is recorded per consumer.
 type UserAnonymizeContributor struct {
 	pool              *database.Pool
 	schema            string
-	rawSchema         string
+	sweep             []string
 	consumer          string
 	maximumDuration   time.Duration
 	selection         kernel.UserAnonymizeConsumerSelection
@@ -125,7 +131,21 @@ type UserAnonymizeContributor struct {
 // schema before enabling it.
 func NewUserAnonymizeContributor(pool *database.Pool, config UserAnonymizeConfig) (*UserAnonymizeContributor, error) {
 	invalid := identity.InvalidInputError{Field: "oauth_user_anonymize"}
-	if pool == nil || pool.Raw() == nil || !validSchema(config.Schema) ||
+	sweep := []string{config.Schema}
+	for _, retained := range config.RetainedSchemas {
+		for _, seen := range sweep {
+			if retained == seen {
+				return nil, invalid
+			}
+		}
+		sweep = append(sweep, retained)
+	}
+	for _, name := range sweep {
+		if !validSchema(name) {
+			return nil, invalid
+		}
+	}
+	if pool == nil || pool.Raw() == nil || len(sweep) > 8 ||
 		config.Consumer != UserAnonymizeOAuthServerConsumerID && config.Consumer != UserAnonymizeOIDCConsumerID ||
 		config.MaximumDuration < time.Millisecond || config.MaximumDuration > 5*time.Second ||
 		config.ConsumerContract.Version == 0 || config.ConsumerContract.Fingerprint == ([32]byte{}) || config.RetentionPolicyVersion == 0 ||
@@ -152,7 +172,7 @@ func NewUserAnonymizeContributor(pool *database.Pool, config UserAnonymizeConfig
 	if _, ok := keys[config.CurrentKeyVersion]; !ok {
 		return nil, invalid
 	}
-	return &UserAnonymizeContributor{pool: pool, schema: pgx.Identifier{config.Schema}.Sanitize(), rawSchema: config.Schema, consumer: config.Consumer,
+	return &UserAnonymizeContributor{pool: pool, schema: pgx.Identifier{config.Schema}.Sanitize(), sweep: sweep, consumer: config.Consumer,
 		maximumDuration:   config.MaximumDuration,
 		selection:         kernel.UserAnonymizeConsumerSelection{ID: config.Consumer, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion},
 		currentKeyVersion: config.CurrentKeyVersion, keys: keys,
@@ -272,50 +292,17 @@ type userAnonymizePlan struct {
 	remaining string
 }
 
-// plan reads which storage is installed in this transaction and builds the
-// erasure of exactly that storage.
+// plan reads which storage is installed in this transaction in every swept
+// schema and builds the erasure of exactly that storage, schema by schema.
 func (s *UserAnonymizeContributor) plan(ctx context.Context, tx pgx.Tx) (userAnonymizePlan, error) {
-	var base, withdrawal, devices, pairwise, hints, locators bool
-	if err := tx.QueryRow(ctx, userAnonymizeStorageSQL, s.rawSchema).Scan(&base, &withdrawal, &devices, &pairwise, &hints, &locators); err != nil {
-		return userAnonymizePlan{}, userAnonymizeFailure(ctx)
-	}
-	if !base {
-		return userAnonymizePlan{}, identity.UnavailableError{}
-	}
 	var steps []userAnonymizeStep
 	var owned []string
-	if s.consumer == UserAnonymizeOAuthServerConsumerID {
-		steps = append(steps,
-			userAnonymizeStep{erase: s.sql(eraseUserAnonymizeArtifactsSQL), live: s.sql(liveUserAnonymizeArtifactsSQL)},
-			userAnonymizeStep{erase: s.sql(eraseUserAnonymizeGrantsSQL), live: s.sql(liveUserAnonymizeGrantsSQL)})
-		// With the consent-withdrawal history, grants and effects reference
-		// consents, which are revoked. Without it nothing references them,
-		// and the user's consent rows are deleted.
-		if withdrawal {
-			steps = append(steps, userAnonymizeStep{erase: s.sql(eraseUserAnonymizeConsentsSQL), live: s.sql(liveUserAnonymizeConsentsSQL), command: true})
-		} else {
-			steps = append(steps, userAnonymizeStep{erase: s.sql(deleteUserAnonymizeConsentsSQL), live: s.sql(ownedUserAnonymizeConsentsSQL)})
+	for _, name := range s.sweep {
+		schemaSteps, schemaOwned, err := s.planSchema(ctx, tx, name)
+		if err != nil {
+			return userAnonymizePlan{}, err
 		}
-		owned = append(owned, s.sql(ownedUserAnonymizeGrantsSQL), s.sql(ownedUserAnonymizeConsentsSQL))
-		if devices {
-			steps = append(steps, userAnonymizeStep{erase: s.sql(eraseUserAnonymizeDevicesSQL), live: s.sql(liveUserAnonymizeDevicesSQL), command: true})
-			owned = append(owned, s.sql(liveUserAnonymizeDevicesSQL))
-		}
-	} else {
-		if pairwise {
-			steps = append(steps,
-				userAnonymizeStep{erase: s.sql(eraseUserAnonymizeGrantSubjectsSQL), live: s.sql(liveUserAnonymizeGrantSubjectsSQL)},
-				userAnonymizeStep{erase: s.sql(eraseUserAnonymizeSubjectsSQL), live: s.sql(liveUserAnonymizeSubjectsSQL)})
-		}
-		if hints {
-			steps = append(steps, userAnonymizeStep{erase: s.sql(eraseUserAnonymizeHintsSQL), live: s.sql(liveUserAnonymizeHintsSQL)})
-		}
-		if locators {
-			steps = append(steps, userAnonymizeStep{erase: s.sql(eraseUserAnonymizeLocatorsSQL), live: s.sql(liveUserAnonymizeLocatorsSQL)})
-		}
-		for _, step := range steps {
-			owned = append(owned, step.live)
-		}
+		steps, owned = append(steps, schemaSteps...), append(owned, schemaOwned...)
 	}
 	live := make([]string, 0, len(steps))
 	for _, step := range steps {
@@ -332,6 +319,60 @@ func (s *UserAnonymizeContributor) plan(ctx context.Context, tx pgx.Tx) (userAno
 		present = append(present, userAnonymizeNothing)
 	}
 	return userAnonymizePlan{steps: steps, present: "SELECT " + strings.Join(present, " OR "), remaining: "SELECT " + strings.Join(live, " OR ")}, nil
+}
+
+// planSchema plans one schema. Its grants and artifacts tables are required,
+// and the checkpoint table too in the checkpoint schema; every other table is
+// erased when installed.
+func (s *UserAnonymizeContributor) planSchema(ctx context.Context, tx pgx.Tx, name string) ([]userAnonymizeStep, []string, error) {
+	var base, checkpoint, consents, withdrawal, devices, pairwise, hints, locators bool
+	if err := tx.QueryRow(ctx, userAnonymizeStorageSQL, name).Scan(&base, &checkpoint, &consents, &withdrawal, &devices, &pairwise, &hints, &locators); err != nil {
+		return nil, nil, userAnonymizeFailure(ctx)
+	}
+	if !base || name == s.sweep[0] && !checkpoint {
+		return nil, nil, identity.UnavailableError{}
+	}
+	quoted := pgx.Identifier{name}.Sanitize()
+	sql := func(template string) string { return strings.ReplaceAll(template, "@schema@", quoted) }
+	var steps []userAnonymizeStep
+	var owned []string
+	if s.consumer == UserAnonymizeOAuthServerConsumerID {
+		steps = append(steps,
+			userAnonymizeStep{erase: sql(eraseUserAnonymizeArtifactsSQL), live: sql(liveUserAnonymizeArtifactsSQL)},
+			userAnonymizeStep{erase: sql(eraseUserAnonymizeGrantsSQL), live: sql(liveUserAnonymizeGrantsSQL)})
+		owned = append(owned, sql(ownedUserAnonymizeGrantsSQL))
+		// With the consent-withdrawal history, grants and effects reference
+		// consents, which are revoked. Without it nothing references them,
+		// and the user's consent rows are deleted.
+		switch {
+		case withdrawal:
+			steps = append(steps, userAnonymizeStep{erase: sql(eraseUserAnonymizeConsentsSQL), live: sql(liveUserAnonymizeConsentsSQL), command: true})
+			owned = append(owned, sql(ownedUserAnonymizeConsentsSQL))
+		case consents:
+			steps = append(steps, userAnonymizeStep{erase: sql(deleteUserAnonymizeConsentsSQL), live: sql(ownedUserAnonymizeConsentsSQL)})
+			owned = append(owned, sql(ownedUserAnonymizeConsentsSQL))
+		}
+		if devices {
+			steps = append(steps, userAnonymizeStep{erase: sql(eraseUserAnonymizeDevicesSQL), live: sql(liveUserAnonymizeDevicesSQL), command: true})
+			owned = append(owned, sql(liveUserAnonymizeDevicesSQL))
+		}
+		return steps, owned, nil
+	}
+	if pairwise {
+		steps = append(steps,
+			userAnonymizeStep{erase: sql(eraseUserAnonymizeGrantSubjectsSQL), live: sql(liveUserAnonymizeGrantSubjectsSQL)},
+			userAnonymizeStep{erase: sql(eraseUserAnonymizeSubjectsSQL), live: sql(liveUserAnonymizeSubjectsSQL)})
+	}
+	if hints {
+		steps = append(steps, userAnonymizeStep{erase: sql(eraseUserAnonymizeHintsSQL), live: sql(liveUserAnonymizeHintsSQL)})
+	}
+	if locators {
+		steps = append(steps, userAnonymizeStep{erase: sql(eraseUserAnonymizeLocatorsSQL), live: sql(liveUserAnonymizeLocatorsSQL)})
+	}
+	for _, step := range steps {
+		owned = append(owned, step.live)
+	}
+	return steps, owned, nil
 }
 
 // userAnonymizeNothing is the false predicate of storage holding no table of
@@ -522,14 +563,14 @@ func userAnonymizeFailure(ctx context.Context) error {
 	return identity.UnavailableError{}
 }
 
-// userAnonymizeStorageSQL reports whether the required grants, artifacts,
-// consents and checkpoint tables are installed, whether the consent-withdrawal
-// history is, then whether the device, pairwise, logout-hint and
-// userinfo-locator tables are.
+// userAnonymizeStorageSQL reports, for one schema, whether the required
+// grants and artifacts tables are installed, whether the checkpoint and
+// consents tables and the consent-withdrawal history are, then whether the
+// device, pairwise, logout-hint and userinfo-locator tables are.
 const userAnonymizeStorageSQL = `SELECT pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.grants') IS NOT NULL
- AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.artifacts') IS NOT NULL
- AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.consents') IS NOT NULL
- AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.user_anonymizations') IS NOT NULL,
+ AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.artifacts') IS NOT NULL,
+ pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.user_anonymizations') IS NOT NULL,
+ pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.consents') IS NOT NULL,
  EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.consents') AND a.attname='revoked_command' AND a.attnum>0 AND NOT a.attisdropped),
  pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.devices') IS NOT NULL,
  pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.grant_subject_bindings') IS NOT NULL AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.subject_bindings') IS NOT NULL,

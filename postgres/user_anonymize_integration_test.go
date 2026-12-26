@@ -31,6 +31,12 @@ var anonymizeContract = kernel.StatusConsumerContract{Version: 1, Fingerprint: [
 // copies of a user's OAuth state and a neighbor's.
 func anonymizeFixture(t *testing.T, profile string) (context.Context, *database.Pool) {
 	t.Helper()
+	ctx, pool, _ := anonymizeFixtureDB(t, profile)
+	return ctx, pool
+}
+
+func anonymizeFixtureDB(t *testing.T, profile string) (context.Context, *database.Pool, *sql.DB) {
+	t.Helper()
 	ctx, pool, db := isolatedPostgres(t, false)
 	base := kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}
 	privacy := kernel.PrivacyExportMigrationSource{Base: base, Version: 40}
@@ -74,16 +80,20 @@ func anonymizeFixture(t *testing.T, profile string) (context.Context, *database.
 	for _, user := range []string{"user-a", "neighbor"} {
 		seedOAuthUser(t, ctx, pool, user, profile)
 	}
-	return ctx, pool
+	return ctx, pool, db
 }
 
-func runOAuthAnonymizeHistory(t *testing.T, ctx context.Context, db *sql.DB, source migrations.Source) {
+func runOAuthAnonymizeHistory(t *testing.T, ctx context.Context, db *sql.DB, source migrations.Source, namespace ...string) {
 	t.Helper()
 	backend, err := migrationdb.New(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	backend, err = backend.ForNamespace("oauth_server")
+	owner := "oauth_server"
+	if len(namespace) == 1 {
+		owner = namespace[0]
+	}
+	backend, err = backend.ForNamespace(owner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,4 +475,65 @@ func TestUserAnonymizeWithoutConsentHistoryDeletesConsents(t *testing.T) {
 		t.Fatal("erasure touched another user")
 	}
 	assertAnonymizeEvidence(t, ctx, pool, server, scope, result)
+}
+
+// Every composed user-bearing schema is swept under one checkpoint: a
+// retained user API-key exchange schema beside the OIDC schema, without the
+// consent history, loses the user's live grants, tokens and consents too,
+// and one combined acknowledgement is recorded.
+func TestUserAnonymizeSweepsEveryUserBearingSchema(t *testing.T) {
+	ctx, pool, db := anonymizeFixtureDB(t, "oidc")
+	runOAuthAnonymizeHistory(t, ctx, db, oauthpostgres.MigrationSource{Schema: "oauth_retained", Version: 1}, "oauth_retained")
+	anonymizeExec(t, ctx, pool, `INSERT INTO oauth_retained.grants(grant_id,tenant_id,user_id,client_id,client_version,client_fingerprint,source_session,scopes,resource,state,created_at,expires_at,version)
+ SELECT grant_id,tenant_id,user_id,client_id,client_version,client_fingerprint,source_session,scopes,resource,state,created_at,expires_at,version FROM oauth_store.grants`)
+	anonymizeExec(t, ctx, pool, `INSERT INTO oauth_retained.artifacts(artifact_id,digest_version,digest,kind,client_id,grant_id,parent_artifact_id,issued_by,created_at,expires_at,state,transition_command,replay_command,consumed_by,payload)
+ SELECT artifact_id,digest_version,digest,kind,client_id,grant_id,parent_artifact_id,issued_by,created_at,expires_at,state,transition_command,replay_command,consumed_by,payload FROM oauth_store.artifacts`)
+	anonymizeExec(t, ctx, pool, `INSERT INTO oauth_retained.consents(consent_id,tenant_id,user_id,client_id,client_version,scopes,granted_at,version)
+ SELECT consent_id,tenant_id,user_id,client_id,client_version,scopes,granted_at,version FROM oauth_store.consents`)
+	retainedNeighbor := func() string {
+		var digest string
+		if err := pool.Raw().QueryRow(ctx, `SELECT md5(COALESCE((SELECT jsonb_agg(to_jsonb(g) ORDER BY g.grant_id)::text FROM oauth_retained.grants g WHERE g.user_id='neighbor'),'')||
+ COALESCE((SELECT jsonb_agg(to_jsonb(a) ORDER BY a.artifact_id)::text FROM oauth_retained.artifacts a JOIN oauth_retained.grants g USING(grant_id) WHERE g.user_id='neighbor'),'')||
+ COALESCE((SELECT jsonb_agg(to_jsonb(c) ORDER BY c.consent_id)::text FROM oauth_retained.consents c WHERE c.user_id='neighbor'),''))`).Scan(&digest); err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	neighbor := retainedNeighbor()
+	scope := admitAnonymization(t, ctx, pool, "user-a", 1)
+	releaseAnonymizeHold(t, ctx, pool, "user-a")
+	config := anonymizeConfig(t, oauthpostgres.UserAnonymizeOAuthServerConsumerID)
+	config.RetainedSchemas = []string{"oauth_retained"}
+	server, err := oauthpostgres.NewUserAnonymizeContributor(pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, calls := drainAnonymization(t, ctx, server, scope)
+	if result.State != oauthpostgres.UserAnonymizeApplied || calls < 8 {
+		t.Fatal("combined erasure", result.State, calls)
+	}
+	var live, consents, checkpoints int
+	if err := pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM oauth_retained.grants WHERE user_id='user-a' AND state='active')+
+ (SELECT count(*) FROM oauth_retained.artifacts a JOIN oauth_retained.grants g USING(grant_id) WHERE g.user_id='user-a' AND (a.state='active' OR a.payload ? 'Request'))+
+ (SELECT count(*) FROM oauth_store.grants WHERE user_id='user-a' AND state='active'),
+ (SELECT count(*) FROM oauth_retained.consents WHERE user_id='user-a'),
+ (SELECT count(*) FROM oauth_store.user_anonymizations WHERE user_id='user-a')`).Scan(&live, &consents, &checkpoints); err != nil {
+		t.Fatal(err)
+	}
+	if live != 0 || consents != 0 || checkpoints != 1 {
+		t.Fatal("combined erasure left state or split the checkpoint", live, consents, checkpoints)
+	}
+	if retainedNeighbor() != neighbor {
+		t.Fatal("erasure touched another user")
+	}
+	assertAnonymizeEvidence(t, ctx, pool, server, scope, result)
+	// A retained schema missing its required storage refuses the consumer.
+	anonymizeExec(t, ctx, pool, `ALTER TABLE oauth_retained.grants RENAME TO grants_moved`)
+	other := admitAnonymization(t, ctx, pool, "empty-user", 3)
+	releaseAnonymizeHold(t, ctx, pool, "empty-user")
+	var unavailable identity.UnavailableError
+	if _, err := server.Contribute(ctx, other, 8); !errors.As(err, &unavailable) {
+		t.Fatal("missing retained storage was not unavailable", err)
+	}
 }

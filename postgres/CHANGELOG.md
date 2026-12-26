@@ -11,9 +11,11 @@
   authorization request, subject and account selection from token payloads
   and the issuance and grant provenance from device rows. `oauth-server/oidc`
   deletes the user's pairwise subject bindings, ID-token hints and userinfo
-  locators. Each erases whatever storage is installed, answers unavailable
-  when the grants, artifacts, consents or checkpoint table is missing, and
-  seals one acknowledgement, which `ReadUserAnonymizeCompletion` reads for
+  locators. Each sweeps every composed user-bearing OAuth schema (`Schema` plus
+  `RetainedSchemas`, such as a retained user API-key exchange history),
+  erases whatever storage each has installed, answers unavailable when a
+  schema lacks its grants or artifacts table or the checkpoint table is
+  missing, and seals one combined acknowledgement, which `ReadUserAnonymizeCompletion` reads for
   the kernel completion source.
 
 - Session-access JWTs no longer carry `owner_kind`, `owner_id`, `actor_kind`,

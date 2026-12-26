@@ -43,6 +43,8 @@ func TestUserAnonymizeContributorRefusesInvalidConfiguration(t *testing.T) {
 		"schema":    func(c *UserAnonymizeConfig) { c.Schema = "Bad Schema" },
 		"consumer":  func(c *UserAnonymizeConfig) { c.Consumer = "oauth-server/device" },
 		"duration":  func(c *UserAnonymizeConfig) { c.MaximumDuration = 6 * time.Second },
+		"repeated":  func(c *UserAnonymizeConfig) { c.RetainedSchemas = []string{"oauth_store"} },
+		"retained":  func(c *UserAnonymizeConfig) { c.RetainedSchemas = []string{"Bad Schema"} },
 		"contract":  func(c *UserAnonymizeConfig) { c.ConsumerContract = kernel.StatusConsumerContract{} },
 		"retention": func(c *UserAnonymizeConfig) { c.RetentionPolicyVersion = 0 },
 		"current":   func(c *UserAnonymizeConfig) { c.CurrentKeyVersion = 6 },

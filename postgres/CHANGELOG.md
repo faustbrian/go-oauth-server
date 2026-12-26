@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Add `OrganizationDeletionConsumer`, the organization deletion consumers
+  `oauth-server` and `oauth-server/oidc`. The `oauth-server` consumer revokes
+  the grants the organization's authority issued: those of its API-key
+  exchange and the session-access grants of a membership of it, in whichever
+  of that storage is installed, also once its feature is no longer selected.
+  `oauth-server/oidc` holds no organization-scoped state. `Apply` runs in the
+  caller's transaction, revokes up to the configured limit of active grants
+  and their active tokens per pass, and once none remain seals the
+  acknowledgement at the organization's credential epoch: applied when the
+  storage ever held such a grant, not-applicable otherwise. It refuses an
+  organization that is not archived or deleted as forbidden, and missing
+  storage a selected feature needs, at construction or in `Apply`, as
+  unavailable. Issuance already fences on the organization row FOR SHARE, so
+  no organization grant can be issued once the archive commits.
+- Add `OrganizationDeletionAPIKeyIndexMigrationSource` and
+  `OrganizationDeletionMembershipIndexMigrationSource`, one concurrent index
+  each, through which the consumer reads API-key exchange grants by owning
+  organization and session-access memberships by organization.
 - Fix: JWT access tokens carried the raw internal user ID as `sub` for
   every non-pairwise grant (introduced with native JWT access issuance). The
   sub is now the composed OIDC extension's projection when one is composed,

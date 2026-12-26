@@ -296,4 +296,38 @@ func TestNativeMembershipSessionAccessUsesActualMemberAndIrrevocableWarmDeadline
 	if out, err := cached.Verify(f.ctx, verify); err == nil || out.RequireScope("identity:read") == nil {
 		t.Fatal("warm member cache accepted past original cutoff after removal", err)
 	}
+	proveMembershipOrganizationDeletion(f.ctx, t, organizationFixture, prepared.GrantID)
+}
+
+// proveMembershipOrganizationDeletion runs the oauth-server consumer over
+// the genuine membership session-access grant once the organization is
+// archived: it revokes the grant and its tokens and acknowledges applied at
+// the organization's credential epoch.
+func proveMembershipOrganizationDeletion(ctx context.Context, t *testing.T, organizationFixture organizationKeyExchangeFixture, grant string) {
+	t.Helper()
+	f := organizationFixture.h.f
+	var member bool
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oauth_store.session_access_memberships WHERE grant_id=$1 AND organization_id=$2)`, grant, string(organizationFixture.id)).Scan(&member); err != nil || !member {
+		t.Fatal("the session-access grant is not bound to the organization membership", err)
+	}
+	db := stdlib.OpenDB(*f.pool.Raw().Config().ConnConfig)
+	applyOrganizationExchangeHistory(t, ctx, db, "oauth_organization_deletion_membership_index", oauthpostgres.OrganizationDeletionMembershipIndexMigrationSource{Schema: "oauth_store", Version: 1})
+	_ = db.Close()
+	consumer, err := oauthpostgres.NewOrganizationDeletionConsumer(ctx, f.pool, oauthpostgres.OrganizationDeletionConfig{Schema: "oauth_store", Consumer: oauthpostgres.OrganizationDeletionOAuthServerConsumerID, Membership: true, EvidenceKey: organizationDeletionKey(t), Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Raw().Exec(ctx, `UPDATE organization.organizations SET state='archived' WHERE tenant_id=$1 AND organization_id=$2`, string(f.tenant), string(organizationFixture.id)); err != nil {
+		t.Fatal("archive the organization", err)
+	}
+	got, err := applyOrganizationDeletion(t, ctx, organizationFixture, consumer, organizationDeletionScope(t, organizationFixture))
+	record := got.Acknowledgement.Record()
+	if err != nil || got.Remaining || record.ConsumerID != "oauth-server" || record.Status != identity.LifecycleAcknowledgementApplied {
+		t.Fatal("the membership consumer did not acknowledge applied", got, err)
+	}
+	var active int
+	if err := f.pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM oauth_store.grants g JOIN oauth_store.session_access_memberships m USING(grant_id) WHERE m.organization_id=$1 AND g.state='active')+
+ (SELECT count(*) FROM oauth_store.artifacts a JOIN oauth_store.session_access_memberships m USING(grant_id) WHERE m.organization_id=$1 AND a.state='active')`, string(organizationFixture.id)).Scan(&active); err != nil || active != 0 {
+		t.Fatal("membership grants or tokens stayed active", err, active)
+	}
 }

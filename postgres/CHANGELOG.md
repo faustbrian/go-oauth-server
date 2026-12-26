@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add `UserAnonymizeContributor`, the user anonymization consumers
+  `oauth-server` and `oauth-server/oidc`, with `UserAnonymizeMigrationSource`
+  for their checkpoint and index sources for device, pairwise and ID-token
+  hint storage. `oauth-server` revokes the user's active grants, tokens and
+  consents, cancels the user's live device authorizations, and strips the
+  authorization request, subject and account selection from token payloads
+  and the issuance and grant provenance from device rows. `oauth-server/oidc`
+  deletes the user's pairwise subject bindings, ID-token hints and userinfo
+  locators. Each erases whatever storage is installed, answers unavailable
+  when the grants, artifacts, consent or checkpoint storage is missing, and
+  seals one acknowledgement, which `ReadUserAnonymizeCompletion` reads for
+  the kernel completion source.
+
 - Session-access JWTs no longer carry `owner_kind`, `owner_id`, `actor_kind`,
   `actor_id` or a membership `user_id`: no claim names the internal user, and
   the verifier takes the owner and actor from the durable grant. A token that

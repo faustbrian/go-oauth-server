@@ -5,13 +5,14 @@
 - Add `UserAnonymizeContributor`, the user anonymization consumers
   `oauth-server` and `oauth-server/oidc`, with `UserAnonymizeMigrationSource`
   for their checkpoint and index sources for device, pairwise and ID-token
-  hint storage. `oauth-server` revokes the user's active grants, tokens and
-  consents, cancels the user's live device authorizations, and strips the
+  hint storage. `oauth-server` revokes the user's active grants and tokens,
+  revokes their consents (or deletes them in a schema without the consent
+  withdrawal history, where nothing references them), cancels the user's live device authorizations, and strips the
   authorization request, subject and account selection from token payloads
   and the issuance and grant provenance from device rows. `oauth-server/oidc`
   deletes the user's pairwise subject bindings, ID-token hints and userinfo
   locators. Each erases whatever storage is installed, answers unavailable
-  when the grants, artifacts, consent or checkpoint storage is missing, and
+  when the grants, artifacts, consents or checkpoint table is missing, and
   seals one acknowledgement, which `ReadUserAnonymizeCompletion` reads for
   the kernel completion source.
 

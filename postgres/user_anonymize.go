@@ -103,8 +103,10 @@ func (UserAnonymizeConfig) Format(s fmt.State, _ rune) {
 //
 // What is erased is decided from installed storage, never from selected
 // features: a deselected feature's rows are still erased. The grants,
-// artifacts and consents tables must be installed, else the consumer is
-// unavailable; every other table is erased when installed.
+// artifacts, consents and checkpoint tables must be installed, else the
+// consumer is unavailable; every other table is erased when installed.
+// Consents are revoked under the consent-withdrawal history and deleted
+// without it, when nothing references them.
 type UserAnonymizeContributor struct {
 	pool              *database.Pool
 	schema            string
@@ -273,8 +275,8 @@ type userAnonymizePlan struct {
 // plan reads which storage is installed in this transaction and builds the
 // erasure of exactly that storage.
 func (s *UserAnonymizeContributor) plan(ctx context.Context, tx pgx.Tx) (userAnonymizePlan, error) {
-	var base, devices, pairwise, hints, locators bool
-	if err := tx.QueryRow(ctx, userAnonymizeStorageSQL, s.rawSchema).Scan(&base, &devices, &pairwise, &hints, &locators); err != nil {
+	var base, withdrawal, devices, pairwise, hints, locators bool
+	if err := tx.QueryRow(ctx, userAnonymizeStorageSQL, s.rawSchema).Scan(&base, &withdrawal, &devices, &pairwise, &hints, &locators); err != nil {
 		return userAnonymizePlan{}, userAnonymizeFailure(ctx)
 	}
 	if !base {
@@ -285,8 +287,15 @@ func (s *UserAnonymizeContributor) plan(ctx context.Context, tx pgx.Tx) (userAno
 	if s.consumer == UserAnonymizeOAuthServerConsumerID {
 		steps = append(steps,
 			userAnonymizeStep{erase: s.sql(eraseUserAnonymizeArtifactsSQL), live: s.sql(liveUserAnonymizeArtifactsSQL)},
-			userAnonymizeStep{erase: s.sql(eraseUserAnonymizeGrantsSQL), live: s.sql(liveUserAnonymizeGrantsSQL)},
-			userAnonymizeStep{erase: s.sql(eraseUserAnonymizeConsentsSQL), live: s.sql(liveUserAnonymizeConsentsSQL), command: true})
+			userAnonymizeStep{erase: s.sql(eraseUserAnonymizeGrantsSQL), live: s.sql(liveUserAnonymizeGrantsSQL)})
+		// With the consent-withdrawal history, grants and effects reference
+		// consents, which are revoked. Without it nothing references them,
+		// and the user's consent rows are deleted.
+		if withdrawal {
+			steps = append(steps, userAnonymizeStep{erase: s.sql(eraseUserAnonymizeConsentsSQL), live: s.sql(liveUserAnonymizeConsentsSQL), command: true})
+		} else {
+			steps = append(steps, userAnonymizeStep{erase: s.sql(deleteUserAnonymizeConsentsSQL), live: s.sql(ownedUserAnonymizeConsentsSQL)})
+		}
 		owned = append(owned, s.sql(ownedUserAnonymizeGrantsSQL), s.sql(ownedUserAnonymizeConsentsSQL))
 		if devices {
 			steps = append(steps, userAnonymizeStep{erase: s.sql(eraseUserAnonymizeDevicesSQL), live: s.sql(liveUserAnonymizeDevicesSQL), command: true})
@@ -513,13 +522,15 @@ func userAnonymizeFailure(ctx context.Context) error {
 	return identity.UnavailableError{}
 }
 
-// userAnonymizeStorageSQL reports whether the required grants, artifacts and
-// consent-withdrawal storage is installed, then whether the device,
-// pairwise, logout-hint and userinfo-locator tables are.
+// userAnonymizeStorageSQL reports whether the required grants, artifacts,
+// consents and checkpoint tables are installed, whether the consent-withdrawal
+// history is, then whether the device, pairwise, logout-hint and
+// userinfo-locator tables are.
 const userAnonymizeStorageSQL = `SELECT pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.grants') IS NOT NULL
  AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.artifacts') IS NOT NULL
- AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.user_anonymizations') IS NOT NULL
- AND EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.consents') AND a.attname='revoked_command' AND a.attnum>0 AND NOT a.attisdropped),
+ AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.consents') IS NOT NULL
+ AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.user_anonymizations') IS NOT NULL,
+ EXISTS(SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.consents') AND a.attname='revoked_command' AND a.attnum>0 AND NOT a.attisdropped),
  pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.devices') IS NOT NULL,
  pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.grant_subject_bindings') IS NOT NULL AND pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.subject_bindings') IS NOT NULL,
  pg_catalog.to_regclass(pg_catalog.quote_ident($1)||'.issued_id_token_hints') IS NOT NULL,
@@ -545,6 +556,10 @@ const eraseUserAnonymizeGrantsSQL = `UPDATE @schema@.grants SET state='revoked',
  WHERE grant_id IN (` + liveUserAnonymizeGrantsSQL + ` ORDER BY g.grant_id LIMIT $3 FOR UPDATE)`
 
 const ownedUserAnonymizeConsentsSQL = `SELECT 1 FROM @schema@.consents c WHERE c.tenant_id=$1 AND c.user_id=$2`
+
+const deleteUserAnonymizeConsentsSQL = `DELETE FROM @schema@.consents
+ WHERE (tenant_id,user_id,client_id) IN (SELECT c.tenant_id,c.user_id,c.client_id FROM @schema@.consents c WHERE c.tenant_id=$1 AND c.user_id=$2
+ ORDER BY c.client_id LIMIT $3 FOR UPDATE)`
 
 const liveUserAnonymizeConsentsSQL = `SELECT c.consent_id FROM @schema@.consents c WHERE c.tenant_id=$1 AND c.user_id=$2 AND c.state='active'`
 

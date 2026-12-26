@@ -29,7 +29,7 @@ var anonymizeContract = kernel.StatusConsumerContract{Version: 1, Fingerprint: [
 // anonymizeFixture installs the kernel anonymization cascade and the OAuth
 // schema with every optional user-bound table, then seeds inert storage
 // copies of a user's OAuth state and a neighbor's.
-func anonymizeFixture(t *testing.T, devices bool) (context.Context, *database.Pool) {
+func anonymizeFixture(t *testing.T, profile string) (context.Context, *database.Pool) {
 	t.Helper()
 	ctx, pool, db := isolatedPostgres(t, false)
 	base := kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}
@@ -45,13 +45,16 @@ func anonymizeFixture(t *testing.T, devices bool) (context.Context, *database.Po
 		}
 	}
 	var source migrations.Source = oauthpostgres.MigrationSource{Schema: "oauth_store", Version: 7000}
-	source = oauthpostgres.ConsentMigrationSource{Base: source, Schema: "oauth_store", Version: 7002}
-	source = oauthpostgres.ClientMigrationSource{Base: source, Schema: "oauth_store", Version: 7003}
-	source = oauthpostgres.ClientRotationMigrationSource{Base: source, Schema: "oauth_store", Version: 7004}
-	source = oauthpostgres.SigningMigrationSource{Base: source, Schema: "oauth_store", Version: 7005}
-	if devices {
+	if profile != "base" {
+		source = oauthpostgres.ConsentMigrationSource{Base: source, Schema: "oauth_store", Version: 7002}
+		source = oauthpostgres.ClientMigrationSource{Base: source, Schema: "oauth_store", Version: 7003}
+		source = oauthpostgres.ClientRotationMigrationSource{Base: source, Schema: "oauth_store", Version: 7004}
+		source = oauthpostgres.SigningMigrationSource{Base: source, Schema: "oauth_store", Version: 7005}
+	}
+	switch profile {
+	case "device":
 		source = devicepostgres.MigrationSource{Base: source, Schema: "oauth_store", Version: 7006}
-	} else {
+	case "oidc":
 		source = oauthpostgres.UserInfoBearerMigrationSource{Base: source, Schema: "oauth_store", Version: 7006}
 		source = oauthpostgres.PairwiseMigrationSource{Base: source, Schema: "oauth_store", Version: 7007}
 		source = oauthpostgres.EndSessionMigrationSource{Base: source, Schema: "oauth_store", Version: 7008}
@@ -60,15 +63,16 @@ func anonymizeFixture(t *testing.T, devices bool) (context.Context, *database.Po
 	for _, s := range []migrations.Source{oauthpostgres.UserAnonymizeMigrationSource{Schema: "oauth_store", Version: 7100}} {
 		runOAuthAnonymizeSteps(t, ctx, pool, s)
 	}
-	if devices {
+	switch profile {
+	case "device":
 		runOAuthAnonymizeSteps(t, ctx, pool, oauthpostgres.UserAnonymizeDeviceIndexMigrationSource{Schema: "oauth_store", IssuanceVersion: 7101, GrantVersion: 7102})
-	} else {
+	case "oidc":
 		runOAuthAnonymizeSteps(t, ctx, pool, oauthpostgres.UserAnonymizePairwiseIndexMigrationSource{Schema: "oauth_store", SubjectVersion: 7101, GrantVersion: 7102})
 		runOAuthAnonymizeSteps(t, ctx, pool, oauthpostgres.UserAnonymizeHintIndexMigrationSource{Schema: "oauth_store", Version: 7103})
 	}
 	anonymizeExec(t, ctx, pool, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('tenant-a','user-a','active',1),('tenant-a','neighbor','active',1),('tenant-a','empty-user','active',1)`)
 	for _, user := range []string{"user-a", "neighbor"} {
-		seedOAuthUser(t, ctx, pool, user, devices)
+		seedOAuthUser(t, ctx, pool, user, profile)
 	}
 	return ctx, pool
 }
@@ -115,15 +119,20 @@ func anonymizeExec(t *testing.T, ctx context.Context, pool *database.Pool, state
 // seedOAuthUser stores inert copies of one user's OAuth state: two grants
 // with an active and a consumed token, a consent, and either a pairwise
 // subject, an ID-token hint and a userinfo locator, or an approved device.
-func seedOAuthUser(t *testing.T, ctx context.Context, pool *database.Pool, user string, devices bool) {
+func seedOAuthUser(t *testing.T, ctx context.Context, pool *database.Pool, user string, profile string) {
 	t.Helper()
 	seed := byte(1)
 	if user == "neighbor" {
 		seed = 2
 	}
 	digest := func(n byte) []byte { return bytes.Repeat([]byte{seed*16 + n}, 32) }
-	anonymizeExec(t, ctx, pool, `INSERT INTO oauth_store.consents(consent_id,tenant_id,user_id,client_id,client_version,scopes,granted_at,version,client_fingerprint)
+	if profile == "base" {
+		anonymizeExec(t, ctx, pool, `INSERT INTO oauth_store.consents(consent_id,tenant_id,user_id,client_id,client_version,scopes,granted_at,version)
+ VALUES(left($1||'-consent-aaaaaaaaaaaaaa',22),'tenant-a',$1,'client-a',1,'["openid"]',now(),1)`, user)
+	} else {
+		anonymizeExec(t, ctx, pool, `INSERT INTO oauth_store.consents(consent_id,tenant_id,user_id,client_id,client_version,scopes,granted_at,version,client_fingerprint)
  VALUES(left($1||'-consent-aaaaaaaaaaaaaa',22),'tenant-a',$1,'client-a',1,'["openid"]',now(),1,$2)`, user, digest(0))
+	}
 	for i, grant := range []string{user + "-grant-1", user + "-grant-2"} {
 		anonymizeExec(t, ctx, pool, `INSERT INTO oauth_store.grants(grant_id,tenant_id,user_id,client_id,client_version,client_fingerprint,source_session,scopes,resource,state,created_at,expires_at,version)
  VALUES($1,'tenant-a',$2,'client-a',1,$3,'[{"Name":"session","Value":"s"}]','["openid"]','https://api.example',$4,now(),now()+interval '1 hour',1)`, grant, user, digest(0), map[bool]string{true: "active", false: "revoked"}[i == 0])
@@ -136,7 +145,10 @@ func seedOAuthUser(t *testing.T, ctx context.Context, pool *database.Pool, user 
  jsonb_build_object('Schema',1,'Request',jsonb_build_object('LoginHint',$5::text||'@example.com'),'Scopes',jsonb_build_array('openid'),'Subject','pairwise-'||$5::text))`,
 			grant+"-code", digest(byte(1+i)), grant, state, user)
 	}
-	if devices {
+	if profile == "base" {
+		return
+	}
+	if profile == "device" {
 		anonymizeExec(t, ctx, pool, `INSERT INTO oauth_store.devices(device_id,tenant_id,client_id,lookup_version,device_digest,user_digest,state,version,last_command,created_at,expires_at,next_poll_at,interval_seconds,details)
  VALUES(left($1||'-device-aaaaaaaaaaaaaaaa',22),'tenant-a','client-a',1,$2,$3,'approved',2,'approve',now(),now()+interval '5 minutes',now(),5,
  jsonb_build_object('Scopes',jsonb_build_array('openid'),'Issuance',jsonb_build_object('User',$1::text),'Grant',jsonb_build_object('User',$1::text)))`, user, digest(5), digest(6))
@@ -291,7 +303,7 @@ func assertAnonymizeEvidence(t *testing.T, ctx context.Context, pool *database.P
 // bounded batches, leave the neighbor untouched, keep the replay evidence and
 // acknowledge once; a user without rows acknowledges not-applicable.
 func TestUserAnonymizeErasesOAuthAndOIDCStateAndAcknowledgesOnce(t *testing.T) {
-	ctx, pool := anonymizeFixture(t, false)
+	ctx, pool := anonymizeFixture(t, "oidc")
 	neighbor := oauthRows(t, ctx, pool, "neighbor")
 	scope := admitAnonymization(t, ctx, pool, "user-a", 1)
 	server, err := oauthpostgres.NewUserAnonymizeContributor(pool, anonymizeConfig(t, oauthpostgres.UserAnonymizeOAuthServerConsumerID))
@@ -374,7 +386,7 @@ func TestUserAnonymizeErasesOAuthAndOIDCStateAndAcknowledgesOnce(t *testing.T) {
 // logout or userinfo storage, oauth-server/oidc holds no row of the user and
 // acknowledges not-applicable.
 func TestUserAnonymizeCancelsDevicesAndAnswersFromInstalledStorage(t *testing.T) {
-	ctx, pool := anonymizeFixture(t, true)
+	ctx, pool := anonymizeFixture(t, "device")
 	neighbor := oauthRows(t, ctx, pool, "neighbor")
 	scope := admitAnonymization(t, ctx, pool, "user-a", 1)
 	releaseAnonymizeHold(t, ctx, pool, "user-a")
@@ -406,12 +418,51 @@ func TestUserAnonymizeCancelsDevicesAndAnswersFromInstalledStorage(t *testing.T)
 	if err != nil || none.State != oauthpostgres.UserAnonymizeNotApplicable {
 		t.Fatal("oidc without its storage did not acknowledge not-applicable", none.State, err)
 	}
-	// Missing required storage is a broken deployment, never not-applicable.
-	anonymizeExec(t, ctx, pool, `ALTER TABLE oauth_store.user_anonymizations RENAME TO user_anonymizations_moved`)
+	// Missing required storage is a broken deployment, never not-applicable:
+	// the checkpoint is present, so the refusal comes from the storage plan.
+	anonymizeExec(t, ctx, pool, `ALTER TABLE oauth_store.artifacts RENAME TO artifacts_moved`)
 	other := admitAnonymization(t, ctx, pool, "empty-user", 3)
 	releaseAnonymizeHold(t, ctx, pool, "empty-user")
 	var unavailable identity.UnavailableError
-	if _, err := server.Contribute(ctx, other, 8); !errors.As(err, &unavailable) {
-		t.Fatal("missing storage was not unavailable", err)
+	for _, worker := range []*oauthpostgres.UserAnonymizeContributor{server, oidc} {
+		if _, err := worker.Contribute(ctx, other, 8); !errors.As(err, &unavailable) {
+			t.Fatal("missing storage was not unavailable", err)
+		}
 	}
+	if _, err := server.Status(ctx, scope); err != nil {
+		t.Fatal("the retained checkpoint stays readable", err)
+	}
+}
+
+// Without the consent-withdrawal history, as in a user API-key exchange
+// schema, grants and tokens are revoked and the user's consent rows are
+// deleted, since nothing references them there.
+func TestUserAnonymizeWithoutConsentHistoryDeletesConsents(t *testing.T) {
+	ctx, pool := anonymizeFixture(t, "base")
+	neighbor := oauthRows(t, ctx, pool, "neighbor")
+	scope := admitAnonymization(t, ctx, pool, "user-a", 1)
+	releaseAnonymizeHold(t, ctx, pool, "user-a")
+	server, err := oauthpostgres.NewUserAnonymizeContributor(pool, anonymizeConfig(t, oauthpostgres.UserAnonymizeOAuthServerConsumerID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, _ := drainAnonymization(t, ctx, server, scope)
+	if result.State != oauthpostgres.UserAnonymizeApplied {
+		t.Fatal("oauth-server erasure", result.State)
+	}
+	var consents, liveGrants, liveArtifacts, grants int
+	if err := pool.Raw().QueryRow(ctx, `SELECT
+ (SELECT count(*) FROM oauth_store.consents WHERE user_id='user-a'),
+ (SELECT count(*) FROM oauth_store.grants WHERE user_id='user-a' AND state='active'),
+ (SELECT count(*) FROM oauth_store.artifacts a JOIN oauth_store.grants g USING(grant_id) WHERE g.user_id='user-a' AND (a.state='active' OR a.payload ? 'Request')),
+ (SELECT count(*) FROM oauth_store.grants WHERE user_id='user-a')`).Scan(&consents, &liveGrants, &liveArtifacts, &grants); err != nil {
+		t.Fatal(err)
+	}
+	if consents != 0 || liveGrants != 0 || liveArtifacts != 0 || grants != 2 {
+		t.Fatal("erasure without consent history", consents, liveGrants, liveArtifacts, grants)
+	}
+	if oauthRows(t, ctx, pool, "neighbor") != neighbor {
+		t.Fatal("erasure touched another user")
+	}
+	assertAnonymizeEvidence(t, ctx, pool, server, scope, result)
 }

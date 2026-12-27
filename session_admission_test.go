@@ -63,7 +63,7 @@ func admissionSession(t *testing.T, method string, edit func(*session.SessionSpe
 func TestBrowserSessionAdmittedSelectsPasswordAndPasswordMFA(t *testing.T) {
 	for _, method := range []string{"", "totp", "otp", "security-key"} {
 		record, spec := admissionSession(t, method, nil)
-		if !browserSessionAdmitted(record, spec) {
+		if admitted, again := browserSessionAdmission(record, spec); !admitted || again {
 			t.Fatalf("password session with factor %q refused", method)
 		}
 	}
@@ -71,8 +71,8 @@ func TestBrowserSessionAdmittedSelectsPasswordAndPasswordMFA(t *testing.T) {
 
 func TestBrowserSessionAdmittedRejectsOtherProfiles(t *testing.T) {
 	recovery, recoverySpec := admissionSession(t, "recovery-code", nil)
-	if browserSessionAdmitted(recovery, recoverySpec) {
-		t.Fatal("recovery-code session admitted")
+	if admitted, again := browserSessionAdmission(recovery, recoverySpec); admitted || !again {
+		t.Fatal("recovery-code session was not sent back to sign in")
 	}
 	for name, c := range map[string]struct {
 		method string
@@ -97,8 +97,8 @@ func TestBrowserSessionAdmittedRejectsOtherProfiles(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			record, spec := admissionSession(t, c.method, c.edit)
-			if browserSessionAdmitted(record, spec) {
-				t.Fatal("unsupported session profile admitted")
+			if admitted, again := browserSessionAdmission(record, spec); admitted || again {
+				t.Fatal("unsupported session profile admitted or sent to sign in")
 			}
 		})
 	}

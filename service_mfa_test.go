@@ -82,8 +82,9 @@ func authorizeProfiles(t *testing.T, observed *session.SessionObservation, now t
 }
 
 // Authorize admits a single-factor password session and a password/TOTP
-// session behind the real session service, and refuses recovery-code,
-// organization and passkey sessions before any OAuth state is touched.
+// session behind the real session service, sends a recovery-code session back
+// to sign in, and refuses organization and passkey sessions, all before any
+// OAuth state is touched.
 func TestAuthorizeAdmitsOnlyPasswordAndPasswordMFASessions(t *testing.T) {
 	sessions, bearer, now, observed := coreSessionFixture(t)
 	profiles := authorizeProfiles(t, observed, now)
@@ -106,6 +107,14 @@ func TestAuthorizeAdmitsOnlyPasswordAndPasswordMFASessions(t *testing.T) {
 			if admitted {
 				if err != nil || result.Outcome != oauthserver.ConsentRequired || calls != 1 {
 					t.Fatal("admitted session profile did not reach consent", err)
+				}
+				return
+			}
+			if name == "password/recovery" {
+				// A genuine recovery-code session is below the factor policy:
+				// the browser must sign in again, with no OAuth state touched.
+				if err != nil || result.Outcome != oauthserver.LoginRequired || calls != 0 || result.Continuation != (oauthserver.Token{}) {
+					t.Fatal("recovery-code session was not sent back to sign in", err, result.Outcome, calls)
 				}
 				return
 			}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Authorize and continue answer a genuine password session completed with a
+  recovery code with `login_required` instead of refusing it: the session is
+  valid but below the factor policy, so the browser must sign in again with
+  an enrolled factor. Organization and passkey sessions are still refused.
+
 - Authorize and continue admit a password session that completed TOTP, OTP
   or a security key, as well as a single-factor password session.
   Recovery-code, passkey and organization sessions are still refused.

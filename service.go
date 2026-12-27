@@ -521,7 +521,16 @@ func (s *Service) source(ctx context.Context, tenant identity.TenantID, browser 
 		return session.GetResult{}, ErrAccessDenied
 	}
 	spec, err := observed.Session.Bindings()
-	if err != nil || spec.TenantID != tenant || !browserSessionAdmitted(observed.Session, spec) {
+	if err != nil || spec.TenantID != tenant {
+		return session.GetResult{}, ErrAccessDenied
+	}
+	admitted, reauthenticate := browserSessionAdmission(observed.Session, spec)
+	if reauthenticate {
+		// A recovery-code session is genuine but below the factor policy;
+		// treat it as absent so authorize answers login_required.
+		return session.GetResult{}, nil
+	}
+	if !admitted {
 		return session.GetResult{}, ErrAccessDenied
 	}
 	return observed, nil

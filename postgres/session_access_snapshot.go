@@ -1,6 +1,7 @@
 package oauthpostgres
 
 import (
+	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 	organization "github.com/faustbrian/go-organization"
@@ -19,7 +20,9 @@ func (s *Store) sessionAccessSnapshot(g grantRecord, subject string, grantVersio
 		return sessionAccessClaims{}, oauth.ErrAccessDenied
 	}
 	authority, err := source.Authority.Bindings()
-	if err != nil || authority.Factor.Present || authority.Passkey.Present {
+	// A completed password/MFA source carries its factor authority; every
+	// other source must hold none.
+	if err != nil || authority.Factor.Present != (original.MFAAuthentication() != session.MFAAuthentication{}) || authority.Passkey.Present {
 		return sessionAccessClaims{}, oauth.ErrAccessDenied
 	}
 	if authority.Organization.Present != (g.SessionMembership != nil) {

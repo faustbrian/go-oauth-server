@@ -312,6 +312,10 @@ func (s *Service) Claims(ctx context.Context, in oauth.OIDCClaimsInput) (oauth.O
 	if in.Issuer != s.config.Issuer || len(in.TenantID) < 1 || len(in.TenantID) > 128 || len(in.UserID) < 1 || len(in.UserID) > 128 || len(in.ClientID) < 1 || len(in.ClientID) > 128 || len(in.ExpectedSubject) > 128 || !s.selected(in.Scopes) || len(in.Nonce) > 256 || in.AuthenticatedAt.IsZero() || in.AuthenticatedAt.After(in.IssuedAt) || in.IssuedAt.After(now) || !now.Before(in.ExpiresAt) || in.ExpiresAt.After(in.IssuedAt.Add(5*time.Minute)) {
 		return oauth.OIDCClaimsProjection{}, oauth.ErrAccessDenied
 	}
+	methods, ok := idTokenMethods(in.AMR)
+	if !ok {
+		return oauth.OIDCClaimsProjection{}, oauth.ErrAccessDenied
+	}
 	if in.UserInfo && !in.AuthorityExpiresAt.IsZero() && !now.Before(in.AuthorityExpiresAt) {
 		return oauth.OIDCClaimsProjection{}, oauth.ErrAccessDenied
 	}
@@ -334,7 +338,7 @@ func (s *Service) Claims(ctx context.Context, in oauth.OIDCClaimsInput) (oauth.O
 	if !now.Before(time.Unix(in.ExpiresAt.Unix(), 0)) {
 		return oauth.OIDCClaimsProjection{}, oauth.ErrAccessDenied
 	}
-	payload, err := json.Marshal(idClaims{Issuer: in.Issuer.String(), Subject: sub, Audience: in.ClientID, AuthorizedParty: in.ClientID, IssuedAt: in.IssuedAt.Unix(), ExpiresAt: in.ExpiresAt.Unix(), Nonce: in.Nonce, AuthTime: in.AuthenticatedAt.Unix(), Methods: []string{"pwd"}})
+	payload, err := json.Marshal(idClaims{Issuer: in.Issuer.String(), Subject: sub, Audience: in.ClientID, AuthorizedParty: in.ClientID, IssuedAt: in.IssuedAt.Unix(), ExpiresAt: in.ExpiresAt.Unix(), Nonce: in.Nonce, AuthTime: in.AuthenticatedAt.Unix(), Methods: methods})
 	if err != nil {
 		return oauth.OIDCClaimsProjection{}, oauth.ErrUnavailable
 	}
@@ -505,4 +509,19 @@ func (s *Service) projectUserInfo(ctx context.Context, source oauth.OIDCClaimsIn
 		return UserInfo{}, oauth.ErrAccessDenied
 	}
 	return info, nil
+}
+
+// idTokenMethods returns the amr claim for the trusted session methods: pwd
+// alone for a single-factor password session, or one of the two closed
+// password/MFA sets. Any other list is refused rather than emitted.
+func idTokenMethods(amr []string) ([]string, bool) {
+	if len(amr) == 0 {
+		return []string{"pwd"}, true
+	}
+	for _, allowed := range [][]string{{"mfa", "otp", "pwd"}, {"hwk", "mfa", "pwd"}} {
+		if slices.Equal(amr, allowed) {
+			return slices.Clone(allowed), true
+		}
+	}
+	return nil, false
 }

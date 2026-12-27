@@ -1,6 +1,7 @@
 package oauthpostgres
 
 import (
+	mfapostgres "github.com/faustbrian/go-identity/mfa/postgres"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -766,12 +767,32 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 		if err != nil {
 			return identity.ForbiddenError{}
 		}
+		mfa := original.MFAAuthentication() != session.MFAAuthentication{}
 		directory, credential, authorization, err := sessionpg.OriginalSessionAdmission(p.store.config.Session.Profile, original, b)
-		if p.membershipPolicy() != nil {
+		switch {
+		case p.membershipPolicy() != nil && mfa:
+			return identity.ForbiddenError{}
+		case p.membershipPolicy() != nil:
 			directory, credential, authorization, err = sessionpg.OriginalOrganizationPasswordSessionAdmission(p.store.config.Session.Profile, original, b)
+		case mfa:
+			directory, credential, authorization, err = sessionpg.OriginalMFAPasswordSessionAdmission(p.store.config.Session.Profile, original, b)
 		}
 		if err != nil {
 			return err
+		}
+		// The second factor a password/MFA session completed with must still be
+		// the same confirmed enrollment at the same generation whenever the
+		// grant issues credentials; revocation stays reachable without it.
+		if mfa {
+			fence, allowed := mfaSessionTransition(p.input.Transition)
+			if !allowed {
+				return identity.ForbiddenError{}
+			}
+			if fence {
+				if err := mfapostgres.RequireOAuthIssuerSessionFactors(ctx, w, p, original); err != nil {
+					return err
+				}
+			}
 		}
 		if err := w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
 			return err
@@ -1297,7 +1318,11 @@ func (p *phase) GenerateFeaturePreparation(ctx context.Context, c identity.Comma
 			if err != nil {
 				return nil, err
 			}
-			claims, err := p.oidc(ctx, oauth.OIDCClaimsInput{Issuer: p.store.config.Protocol.Issuer, Environment: p.store.config.Protocol.Environment, TenantID: i.Grant.Tenant, UserID: i.Grant.User, ClientID: p.client.ID, Nonce: i.Request.Nonce, Scopes: slices.Clone(i.Scopes), IssuedAt: i.CreatedAt, ExpiresAt: out.Artifacts[0].ExpiresAt, AuthenticatedAt: bindings.Authentication.Proof.IssuedAt, SubjectRegistration: registration, BoundSubject: boundSubject})
+			amr, err := sessionAMR(original)
+			if err != nil {
+				return nil, err
+			}
+			claims, err := p.oidc(ctx, oauth.OIDCClaimsInput{Issuer: p.store.config.Protocol.Issuer, Environment: p.store.config.Protocol.Environment, TenantID: i.Grant.Tenant, UserID: i.Grant.User, ClientID: p.client.ID, Nonce: i.Request.Nonce, Scopes: slices.Clone(i.Scopes), IssuedAt: i.CreatedAt, ExpiresAt: out.Artifacts[0].ExpiresAt, AuthenticatedAt: bindings.Authentication.Proof.IssuedAt, AMR: amr, SubjectRegistration: registration, BoundSubject: boundSubject})
 			if err != nil {
 				return nil, err
 			}
@@ -1764,4 +1789,27 @@ func minTime(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+// mfaSessionTransition reports how a grant whose original session completed
+// password/MFA may run a transition. Issuing ones (a new interaction, its
+// approval, code exchange and refresh rotation) proceed only with the factor
+// fenced; a denial, end-session and every revocation (including replay
+// rejection) proceed without it, so an old grant stays revocable. Every other
+// transition,
+// including delegated human-code exchange, device grants, consent changes and
+// client management, is refused: those profiles admit no MFA session yet.
+func mfaSessionTransition(t transition) (fence, allowed bool) {
+	switch t {
+	case createInteraction, approveInteraction, exchangeCode, rotateRefresh:
+		return true, true
+	case denyInteraction, endSession, revokeAccess, revokeFamily, rejectReplay:
+		return false, true
+	case createWorkload, deleteConsent, narrowConsent, createManagedClient, deleteManagedClient, rotateManagedSecret, updateManagedClient,
+		createDevice, approveDevice, denyDevice, pollDevice, exchangeWorkload, exchangeHumanCode, createAPIKeyGrant, exchangeAPIKeyAccess,
+		prepareSessionAccessProof, issueSessionAccess:
+		return false, false
+	default:
+		return false, false
+	}
 }

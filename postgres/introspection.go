@@ -9,6 +9,8 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	identity "github.com/faustbrian/go-identity"
+	mfapostgres "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 )
@@ -241,12 +243,31 @@ func (s *Store) originalGrantAuthorityWithPolicy(ctx context.Context, g grantRec
 		return time.Time{}, oauth.ErrInvalidGrant
 	}
 	binding := identity.CommandBinding{TenantID: g.Tenant, UserID: g.User, ActorID: identity.ActorID(g.User), ActorKind: authorization.SubjectUser}
+	mfa := original.MFAAuthentication() != session.MFAAuthentication{}
 	directory, credential, policy, err := sessionpg.OriginalSessionAdmission(s.config.Session.Profile, original, binding)
-	if g.SessionMembership != nil {
+	switch {
+	case g.SessionMembership != nil && mfa:
+		return time.Time{}, oauth.ErrInvalidGrant
+	case g.SessionMembership != nil:
 		directory, credential, policy, err = sessionpg.OriginalOrganizationPasswordSessionAdmission(s.config.Session.Profile, original, binding)
+	case mfa:
+		directory, credential, policy, err = sessionpg.OriginalMFAPasswordSessionAdmission(s.config.Session.Profile, original, binding)
 	}
 	if err != nil {
 		return time.Time{}, oauth.ErrInvalidGrant
+	}
+	// A grant from a password/MFA session stays usable only while the factor
+	// that session completed with is the same enrollment at the same
+	// generation; a disable, replacement or reset ends it here too.
+	if mfa {
+		if err := mfapostgres.ReadOAuthIssuerSessionFactors(ctx, s.pool, original, 2*time.Second); err != nil {
+			var denied identity.ForbiddenError
+			var invalid identity.InvalidInputError
+			if errors.As(err, &denied) || errors.As(err, &invalid) {
+				return time.Time{}, oauth.ErrInvalidGrant
+			}
+			return time.Time{}, err
+		}
 	}
 	currentDirectory, err := s.domain.GetDirectoryAuthority(ctx, directory.Query)
 	if err != nil {

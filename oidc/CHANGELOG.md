@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- ID tokens name the original session's methods in `amr`: `mfa otp pwd`
+  for a password/TOTP or password/OTP session, `hwk mfa pwd` for a
+  password/security-key session, and `pwd` as before for a single-factor
+  password session, whose ID token is unchanged. Any other `AMR` is refused.
+
 - `Service.AccessSubject` projects the RFC 9068 access-token sub exactly as
   the ID token sub (bound pairwise or keyed public), never the raw user ID.
 

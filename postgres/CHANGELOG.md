@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Grants from a password session that completed TOTP, OTP or a security key:
+  creating or approving the interaction, code exchange and refresh rotation
+  require that factor's original enrollment and generation in Work, and
+  introspection, UserInfo and resource reads require it too. A factor
+  disable, replacement or reset therefore ends those grants. Denials, RP
+  logout and revocation need no live factor. Delegated human-code exchange,
+  the device authorization flow, consent changes, client management and
+  organization sessions refuse such grants (fail closed) until they get
+  their own fences. ID tokens carry the session's `amr`.
+
 - Add `UserAnonymizeContributor`, the user anonymization consumers
   `oauth-server` and `oauth-server/oidc`, with `UserAnonymizeMigrationSource`
   for their checkpoint and index sources for device, pairwise and ID-token

@@ -111,16 +111,30 @@ func TestNativeMembershipSessionObservationRetainsAcceptedAtPrecision(t *testing
 		}
 	})
 	t.Run("original exclusive cutoff", func(t *testing.T) {
+		// The real session service rounds its admission deadline down to the
+		// microsecond, so the window ends on a whole microsecond while the
+		// clock still reads nanoseconds. Every instant from the deadline on,
+		// including one a nanosecond short of the next microsecond, must deny:
+		// the membership observation clock is not rounded back inside it.
 		deadline := observed.ValidUntil()
-		store.config.Protocol.Clock = deviceInvocationClock{now: deadline}
-		if !store.now().Before(deadline) {
-			t.Fatal("fixture did not retain a fractional cutoff")
+		if deadline.Nanosecond()%1000 != 0 || !deadline.Before(now.Add(20*time.Second)) {
+			t.Fatal("real session service did not round the admission deadline down to the microsecond", deadline)
 		}
-		if _, err := proofs.proofLifetime(observed, store.now()); err == nil {
-			t.Fatal("rounding extended the original native session deadline")
+		for _, at := range []time.Time{deadline, deadline.Add(999 * time.Nanosecond)} {
+			store.config.Protocol.Clock = deviceInvocationClock{now: at}
+			if got := proofs.observationTime(); !got.Equal(at) {
+				t.Fatal("membership observation clock rounded the native instant", got, at)
+			}
+			if _, err := proofs.proofLifetime(observed, proofs.observationTime()); err == nil {
+				t.Fatal("rounding extended the original native session deadline", at)
+			}
+			if got, err := proofs.readPrivateSession(t.Context(), SessionAccessProofRequest{TenantID: spec.TenantID, Session: bearer}); err == nil || got.Authenticated {
+				t.Fatal("native session read renewed the original positive window", at, err)
+			}
 		}
-		if got, err := proofs.readPrivateSession(t.Context(), SessionAccessProofRequest{TenantID: spec.TenantID, Session: bearer}); err == nil || got.Authenticated {
-			t.Fatal("native session read renewed the original positive window", err)
+		store.config.Protocol.Clock = deviceInvocationClock{now: deadline.Add(-time.Nanosecond)}
+		if _, err := proofs.proofLifetime(observed, proofs.observationTime()); err != nil {
+			t.Fatal("the last instant inside the native window was denied", err)
 		}
 	})
 }

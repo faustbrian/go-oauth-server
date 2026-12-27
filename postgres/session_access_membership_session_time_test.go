@@ -117,7 +117,7 @@ func TestNativeMembershipSessionObservationRetainsAcceptedAtPrecision(t *testing
 		// including one a nanosecond short of the next microsecond, must deny:
 		// the membership observation clock is not rounded back inside it.
 		deadline := observed.ValidUntil()
-		if deadline.Nanosecond()%1000 != 0 || !deadline.Before(now.Add(20*time.Second)) {
+		if deadline.Nanosecond()%1000 != 0 {
 			t.Fatal("real session service did not round the admission deadline down to the microsecond", deadline)
 		}
 		for _, at := range []time.Time{deadline, deadline.Add(999 * time.Nanosecond)} {

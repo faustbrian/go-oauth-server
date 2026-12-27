@@ -133,6 +133,11 @@ type OIDCClaimsInput struct {
 	Scopes                               []string
 	IssuedAt, ExpiresAt, AuthenticatedAt time.Time
 	UserInfo                             bool
+	// AMR is the original session's RFC 8176 authentication methods, sorted:
+	// mfa, otp and pwd for a password/TOTP or password/OTP session, or hwk,
+	// mfa and pwd for a password/security-key session. Empty means a
+	// single-factor password session, whose ID token claims only pwd.
+	AMR []string
 	// SubjectRegistration and BoundSubject are the current registered policy
 	// and the original grant's durable native binding, never caller selectors.
 	SubjectRegistration *OIDCSubjectRegistration

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
-	authv3 "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -522,11 +521,7 @@ func (s *Service) source(ctx context.Context, tenant identity.TenantID, browser 
 		return session.GetResult{}, ErrAccessDenied
 	}
 	spec, err := observed.Session.Bindings()
-	if err != nil || spec.TenantID != tenant || spec.Authentication.Kind != session.AuthenticationVerified || spec.Authentication.Proof.Method != "password" || spec.Authentication.Proof.Assurance != authv3.AssuranceSingleFactor {
-		return session.GetResult{}, ErrAccessDenied
-	}
-	authority, err := spec.Authority.Bindings()
-	if err != nil || authority.Organization.Present || authority.Factor.Present || authority.Passkey.Present {
+	if err != nil || spec.TenantID != tenant || !browserSessionAdmitted(observed.Session, spec) {
 		return session.GetResult{}, ErrAccessDenied
 	}
 	return observed, nil

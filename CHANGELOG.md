@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Authorize and continue admit a password session that completed TOTP, OTP
+  or a security key, as well as a single-factor password session.
+  Recovery-code, passkey and organization sessions are still refused.
+  Add `OIDCClaimsInput.AMR`, the original session's sorted RFC 8176 methods.
+  Empty means a single-factor password session.
+
 - Add `SigningAuthority.MaximumTTL`, so a composition can refuse an issuer
   whose access lifetime exceeds what its authority may sign.
 

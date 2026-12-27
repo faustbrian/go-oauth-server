@@ -1,0 +1,105 @@
+package oauthserver
+
+import (
+	"testing"
+	"time"
+
+	authv3 "github.com/faustbrian/go-authentication/v3"
+	"github.com/faustbrian/go-identity/session"
+)
+
+func admissionSession(t *testing.T, method string, edit func(*session.SessionSpec, *session.AuthoritySnapshotSpec)) (session.Session, session.SessionSpec) {
+	t.Helper()
+	now := time.Date(2026, 12, 27, 2, 0, 0, 0, time.UTC)
+	key, _ := session.NewDigestKey(1, make([]byte, 32))
+	token, _ := session.NewToken(32)
+	digest, _ := token.Digest(key, "tenant")
+	remember, err := session.ResolveRememberPolicy(session.BrowserSession, session.LifetimeConfig{Default: session.BrowserSession, AbsoluteTTL: time.Hour, IdleTTL: 30 * time.Minute, RefreshAfter: 5 * time.Minute, FreshFor: 15 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vector := session.AuthoritySnapshotSpec{
+		Global: session.AuthorityBinding{ScopeKey: "global", Version: 1}, Tenant: session.AuthorityBinding{ScopeKey: "tenant", Version: 1}, User: session.AuthorityBinding{ScopeKey: "user", Version: 1}, Identifier: session.AuthorityBinding{ScopeKey: "identifier", Version: 1}, Credential: session.AuthorityBinding{ScopeKey: "credential", Version: 1}, SessionFamily: session.AuthorityBinding{ScopeKey: "family", Version: 1}, Session: session.AuthorityBinding{ScopeKey: "session", Version: 1}, Authorization: session.AuthorityBinding{ScopeKey: "authorization", Version: 1},
+	}
+	purpose := authv3.Purpose("session-issue")
+	if method != "" {
+		vector.Factor = session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: "factor", Version: 7}}
+		purpose = session.PasswordMFAPrimaryPurpose
+	}
+	spec := session.SessionSpec{SessionID: "session", FamilyID: "family", TenantID: "tenant", UserID: "user", Audience: "identity-service", Version: 1, FamilyVersion: 1, Remember: remember, Lookup: digest, IssuedAt: now, LastActivityAt: now, Authentication: session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: authv3.Proof{ID: "AwMDAwMDAwMDAwMDAwMDAw", Tenant: "tenant", Subject: "user", Method: "password", Assurance: authv3.AssuranceSingleFactor, Purpose: purpose, Audience: "identity-service", IssuedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}}
+	if edit != nil {
+		edit(&spec, &vector)
+	}
+	spec.Authority, err = session.NewAuthoritySnapshot(vector)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method == "" {
+		record, err := session.NewSession(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record, spec
+	}
+	rememberSpec, err := remember.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	factor := session.MFAAuthenticationSpec{CommandID: "BAQEBAQEBAQEBAQEBAQEBA", PrimaryCommandID: "AwMDAwMDAwMDAwMDAwMDAw", ContinuationID: "BQUFBQUFBQUFBQUFBQUFBQ", ContinuationScopeDigest: [32]byte{1}, Method: method, FactorID: "BgYGBgYGBgYGBgYGBgYGBg", EnrollmentVersion: 1, FactorAuthorityVersion: 7, ContinuationVersion: 1, Remember: rememberSpec, VerifiedAt: now, ValidUntil: now.Add(time.Minute)}
+	if method == "recovery-code" {
+		factor.RecoverySetID, factor.RecoverySetVersion = "BwcHBwcHBwcHBwcHBwcHBw", 2
+	}
+	mfa, err := session.NewMFAAuthentication(factor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := session.NewSessionWithPasswordMFA(spec, mfa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record, spec
+}
+
+func TestBrowserSessionAdmittedSelectsPasswordAndPasswordMFA(t *testing.T) {
+	for _, method := range []string{"", "totp", "otp", "security-key"} {
+		record, spec := admissionSession(t, method, nil)
+		if !browserSessionAdmitted(record, spec) {
+			t.Fatalf("password session with factor %q refused", method)
+		}
+	}
+}
+
+func TestBrowserSessionAdmittedRejectsOtherProfiles(t *testing.T) {
+	recovery, recoverySpec := admissionSession(t, "recovery-code", nil)
+	if browserSessionAdmitted(recovery, recoverySpec) {
+		t.Fatal("recovery-code session admitted")
+	}
+	for name, c := range map[string]struct {
+		method string
+		edit   func(*session.SessionSpec, *session.AuthoritySnapshotSpec)
+	}{
+		"single factor with factor authority": {"", func(_ *session.SessionSpec, v *session.AuthoritySnapshotSpec) {
+			v.Factor = session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: "factor", Version: 7}}
+		}},
+		"organization": {"", func(_ *session.SessionSpec, v *session.AuthoritySnapshotSpec) {
+			v.ActiveOrganizationID = "organization"
+			v.Organization = session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: "organization", Version: 1}}
+		}},
+		"passkey authority": {"", func(_ *session.SessionSpec, v *session.AuthoritySnapshotSpec) {
+			v.Passkey = session.OptionalAuthorityBinding{Present: true, Binding: session.AuthorityBinding{ScopeKey: "passkey", Version: 1}}
+		}},
+		"other primary": {"", func(s *session.SessionSpec, _ *session.AuthoritySnapshotSpec) {
+			s.Authentication.Proof.Method = "oauth"
+		}},
+		"multi-factor primary": {"", func(s *session.SessionSpec, _ *session.AuthoritySnapshotSpec) {
+			s.Authentication.Proof.Assurance = authv3.AssuranceMultiFactor
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			record, spec := admissionSession(t, c.method, c.edit)
+			if browserSessionAdmitted(record, spec) {
+				t.Fatal("unsupported session profile admitted")
+			}
+		})
+	}
+}

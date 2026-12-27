@@ -49,7 +49,20 @@ func TestEndSessionHintUsesVerifiedIssuerAudienceAndHistoricalPolicy(t *testing.
 	if err != nil || got.ClientID != "client" || got.Subject != "opaque-subject" || got.Hint.KeyID() != "original" {
 		t.Fatal("genuine verified hint denied", err)
 	}
+	// Every amr list this issuer signs is accepted, so an MFA session's own ID
+	// token can end it; any other list is not ours.
+	for _, methods := range [][]string{{"mfa", "otp", "pwd"}, {"hwk", "mfa", "pwd"}} {
+		mfa := claims
+		mfa.Methods = methods
+		if got, err := s.endSessionHint(context.Background(), EndSessionParameters{IDTokenHint: sign(mfa), ClientID: "client"}); err != nil || got.Subject != "opaque-subject" {
+			t.Fatal("issuer's own password/MFA hint denied", methods, err)
+		}
+	}
 	for _, alter := range []func(*idClaims){
+		func(c *idClaims) { c.Methods = nil },
+		func(c *idClaims) { c.Methods = []string{"otp", "mfa", "pwd"} },
+		func(c *idClaims) { c.Methods = []string{"mfa", "pwd"} },
+		func(c *idClaims) { c.Methods = []string{"pwd", "pwd"} },
 		func(c *idClaims) { c.Issuer = "https://foreign.example" },
 		func(c *idClaims) { c.AuthorizedParty = "other" },
 		func(c *idClaims) { c.Subject = "" },

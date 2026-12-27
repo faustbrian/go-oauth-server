@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- RP-initiated end-session accepts an `id_token_hint` whose `amr` is any list
+  this issuer signs (`pwd`, `mfa otp pwd`, `hwk mfa pwd`), so a browser signed
+  in with password/MFA can end its session with its own ID token. Any other
+  `amr` is still refused.
+
 - ID tokens name the original session's methods in `amr`: `mfa otp pwd`
   for a password/TOTP or password/OTP session, `hwk mfa pwd` for a
   password/security-key session, and `pwd` as before for a single-factor

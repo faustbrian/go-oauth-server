@@ -215,8 +215,19 @@ func (s *Service) endSessionHint(ctx context.Context, p EndSessionParameters) (o
 	var claims idClaims
 	decoder := json.NewDecoder(strings.NewReader(string(payload)))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&claims) != nil || claims.Issuer != s.config.Issuer.String() || claims.Subject == "" || !endSessionText(claims.Subject, 128) || claims.Audience == "" || claims.AuthorizedParty != claims.Audience || p.ClientID != "" && p.ClientID != claims.Audience || claims.IssuedAt <= 0 || claims.ExpiresAt <= claims.IssuedAt || claims.ExpiresAt-claims.IssuedAt > 300 || claims.AuthTime <= 0 || claims.AuthTime > claims.IssuedAt || len(claims.Methods) != 1 || claims.Methods[0] != "pwd" || s.config.Clock.Now().Before(time.Unix(claims.IssuedAt, 0)) {
+	if decoder.Decode(&claims) != nil || claims.Issuer != s.config.Issuer.String() || claims.Subject == "" || !endSessionText(claims.Subject, 128) || claims.Audience == "" || claims.AuthorizedParty != claims.Audience || p.ClientID != "" && p.ClientID != claims.Audience || claims.IssuedAt <= 0 || claims.ExpiresAt <= claims.IssuedAt || claims.ExpiresAt-claims.IssuedAt > 300 || claims.AuthTime <= 0 || claims.AuthTime > claims.IssuedAt || !issuedMethods(claims.Methods) || s.config.Clock.Now().Before(time.Unix(claims.IssuedAt, 0)) {
 		return oauth.EndSessionInput{}, oauth.ErrAccessDenied
 	}
 	return oauth.EndSessionInput{Hint: verified, ClientID: claims.Audience, Subject: claims.Subject, IssuedAt: time.Unix(claims.IssuedAt, 0).UTC(), ExpiresAt: time.Unix(claims.ExpiresAt, 0).UTC()}, nil
+}
+
+// issuedMethods reports whether amr is exactly one list this issuer signs: pwd
+// for a single-factor password session, or a closed password/MFA set. An ID
+// token hint with any other list is not one of ours and is refused.
+func issuedMethods(amr []string) bool {
+	if len(amr) == 1 && amr[0] == "pwd" {
+		return true
+	}
+	_, ok := idTokenMethods(amr)
+	return ok && len(amr) != 0
 }

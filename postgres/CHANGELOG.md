@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- RP-initiated end-session reads the browser through a reader that also
+  authenticates completed password/MFA sessions, so a browser signed in with
+  TOTP, OTP or a security key can end its own session. The ID-token hint's
+  grant source must still equal that exact session, and the revoke still
+  fences its factor. Other store reads keep the single-factor reader.
+
 - Grants from a password session that completed TOTP, OTP or a security key:
   creating or approving the interaction, code exchange and refresh rotation
   require that factor's original enrollment and generation in Work, and

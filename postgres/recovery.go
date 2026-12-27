@@ -394,7 +394,31 @@ func (s *Store) Recover(ctx context.Context, request RecoveryRequest) (out Recov
 	return out, publicError(ctx, err, oauth.ErrAccessDenied)
 }
 
+// endSessionBrowser reads the browser ending its own session. Logout only
+// reduces access, so beside a single-factor password session it accepts every
+// completed password/MFA session; the hint's grant source must still equal
+// this exact session, and the revoke still fences its original factor.
+func (s *Store) endSessionBrowser(ctx context.Context, tenant identity.TenantID, browser auth.BearerCredential) (session.GetResult, error) {
+	profile := s.config.Session.Profile
+	reader, err := sessionpg.NewSelectedSessionService(s.pool, sessionpg.SelectedSessionServiceConfig{
+		Repository: s.config.Session.Repository, Validation: s.config.Session.Validation,
+		Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: sessionpg.SingleFactorSessionAdmissionConfig{Verified: &profile}, MFAPassword: &profile},
+	})
+	if err != nil {
+		return session.GetResult{}, oauth.ErrUnavailable
+	}
+	return s.readBrowserSession(ctx, reader, RecoveryRequest{TenantID: tenant, Session: browser})
+}
+
 func (s *Store) recoverySession(ctx context.Context, request RecoveryRequest) (session.GetResult, error) {
+	reader, err := sessionpg.NewSessionService(s.pool, s.config.Session)
+	if err != nil {
+		return session.GetResult{}, oauth.ErrUnavailable
+	}
+	return s.readBrowserSession(ctx, reader, request)
+}
+
+func (s *Store) readBrowserSession(ctx context.Context, reader *session.SessionService, request RecoveryRequest) (session.GetResult, error) {
 	if len(request.TenantID) == 0 || len(request.TenantID) > 128 {
 		return session.GetResult{}, oauth.ErrInvalidRequest
 	}
@@ -405,10 +429,6 @@ func (s *Store) recoverySession(ctx context.Context, request RecoveryRequest) (s
 	credential, err := session.NewCredential(session.CredentialCookie, token)
 	if err != nil {
 		return session.GetResult{}, oauth.ErrAccessDenied
-	}
-	reader, err := sessionpg.NewSessionService(s.pool, s.config.Session)
-	if err != nil {
-		return session.GetResult{}, oauth.ErrUnavailable
 	}
 	observed, err := reader.Get(ctx, session.GetRequest{TenantID: request.TenantID, Credential: credential})
 	if err != nil {

@@ -373,6 +373,15 @@ type deviceCodeCollision interface {
 // pair before reveal. The native expectation narrows the retry to the original
 // binding, including any prebound subject and exact consent revision.
 func (s *Service) issueWithCodes(ctx context.Context, e oauth.DeviceExecution, execute deviceExecutor) (out Authorization, err error) {
+	// A panic after the store returned, such as from the caller's clock, must
+	// keep the committed command identity so the issuance can be recovered.
+	defer func() {
+		if recover() != nil {
+			out = Authorization{Completion: out.Completion}
+			out.Completion.Outcome = identity.CommitOutcomeUnknown
+			err = ErrUnavailable
+		}
+	}()
 	for attempt := 0; attempt < 2; attempt++ {
 		if ctx.Err() != nil {
 			return out, ctx.Err()

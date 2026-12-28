@@ -455,8 +455,17 @@ func TestClockPanicAfterCommitIsUnknown(t *testing.T) {
 	s := f.service(t, f.store)
 	out, err := s.Authorize(context.Background(), DeviceRequest{ClientID: "screen", Network: "192.0.2.1"})
 	f.clockPanics.Store(false)
-	if !errors.Is(err, ErrUnavailable) || out.Completion.Outcome != identity.CommitOutcomeUnknown || out.UserCode != "" || out.VerificationURIComplete != "" {
-		t.Fatal("clock panic after issuance delivered codes or a known outcome", err)
+	if !errors.Is(err, ErrUnavailable) || out.Completion.Outcome != identity.CommitOutcomeUnknown || out.Completion.CommandID != committed.CommandID || out.UserCode != "" || out.VerificationURIComplete != "" {
+		t.Fatal("clock panic after issuance delivered codes, a known outcome or lost the command identity", err)
+	}
+	f.store.recover = func(_ context.Context, r oauth.DeviceRecovery) (oauth.Completion, error) {
+		if r.CommandID != committed.CommandID || r.OperationID != "identity.oauth-server.device-authorize" || r.Client.Client.ID != "screen" {
+			t.Fatal("recovery lost the original issuance command or client custody")
+		}
+		return committed, nil
+	}
+	if recovered, err := s.Recover(context.Background(), Recovery{OperationID: "identity.oauth-server.device-authorize", CommandID: out.Completion.CommandID, ClientID: "screen"}); err != nil || recovered != committed {
+		t.Fatal("committed issuance not recoverable after the clock panic", err)
 	}
 	tokens := oauth.TokenResult{Outcome: identity.CommitOutcomeCommitted, CommandID: "AgICAgICAgICAgICAgICAg", ExpiresAt: f.now.Add(time.Minute), Resource: "https://resource.example", Scopes: []string{"identity:read"}}
 	f.store.execute = func(context.Context, oauth.DeviceExecution) (oauth.DeviceResult, error) {

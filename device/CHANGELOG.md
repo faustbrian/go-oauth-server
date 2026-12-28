@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A panic after the store committed an issuance, such as from the caller's
+  clock, now returns the unknown outcome with the committed command ID, so
+  `Recover` can reconcile it. It used to drop the command ID.
+
 - Regenerate a colliding code pair once before reveal only on explicit native
   known-noncommit proof, retaining the original client, subject, scopes and exact
   consent revision. Unknown outcomes, denials and a second collision fail closed.

@@ -1,7 +1,6 @@
 package oauthpostgres
 
 import (
-	mfapostgres "github.com/faustbrian/go-identity/mfa/postgres"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -19,6 +18,7 @@ import (
 	auth "github.com/faustbrian/go-authentication/v2"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	mfapostgres "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 	"github.com/faustbrian/go-identity/session"
@@ -1791,21 +1791,23 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-// mfaSessionTransition reports how a grant whose original session completed
-// password/MFA may run a transition. Issuing ones (a new interaction, its
-// approval, code exchange and refresh rotation) proceed only with the factor
-// fenced; a denial, end-session and every revocation (including replay
-// rejection) proceed without it, so an old grant stays revocable. Every other
-// transition,
-// including delegated human-code exchange, device grants, consent changes and
-// client management, is refused: those profiles admit no MFA session yet.
+// mfaSessionTransition reports how a grant or managed client change whose
+// original session completed password/MFA may run a transition. Issuing ones
+// (a new interaction, its approval, code exchange and refresh rotation) and
+// managed-client registration, update, deletion and secret rotation proceed
+// only with the factor fenced; a denial, end-session and every revocation
+// (including replay rejection) proceed without it, so an old grant stays
+// revocable. Every other transition, including delegated human-code exchange,
+// device grants and consent changes, is refused: those profiles admit no MFA
+// session yet.
 func mfaSessionTransition(t transition) (fence, allowed bool) {
 	switch t {
-	case createInteraction, approveInteraction, exchangeCode, rotateRefresh:
+	case createInteraction, approveInteraction, exchangeCode, rotateRefresh,
+		createManagedClient, updateManagedClient, deleteManagedClient, rotateManagedSecret:
 		return true, true
 	case denyInteraction, endSession, revokeAccess, revokeFamily, rejectReplay:
 		return false, true
-	case createWorkload, deleteConsent, narrowConsent, createManagedClient, deleteManagedClient, rotateManagedSecret, updateManagedClient,
+	case createWorkload, deleteConsent, narrowConsent,
 		createDevice, approveDevice, denyDevice, pollDevice, exchangeWorkload, exchangeHumanCode, createAPIKeyGrant, exchangeAPIKeyAccess,
 		prepareSessionAccessProof, issueSessionAccess:
 		return false, false

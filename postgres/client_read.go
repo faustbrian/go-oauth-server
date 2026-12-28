@@ -4,10 +4,14 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/base64"
+	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
+	mfapostgres "github.com/faustbrian/go-identity/mfa/postgres"
+	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
 	oauth "github.com/faustbrian/go-oauth-server"
 )
@@ -30,7 +34,7 @@ func (s *Store) clientReadObservation(ctx context.Context, e oauth.ClientReadExe
 	if err != nil {
 		return "", oauth.ErrAccessDenied
 	}
-	current, err := s.recoverySession(ctx, RecoveryRequest{TenantID: e.Request.TenantID, Session: e.Request.Session})
+	current, err := s.mfaBrowserSession(ctx, RecoveryRequest{TenantID: e.Request.TenantID, Session: e.Request.Session})
 	if err != nil {
 		return "", err
 	}
@@ -48,13 +52,26 @@ func (s *Store) clientReadObservation(ctx context.Context, e oauth.ClientReadExe
 	}
 	// A policy callback may withdraw the existing actor authority. Re-read the
 	// public session owner after that callback; do not trust its earlier decision.
-	current, err = s.recoverySession(ctx, RecoveryRequest{TenantID: e.Request.TenantID, Session: e.Request.Session})
+	current, err = s.mfaBrowserSession(ctx, RecoveryRequest{TenantID: e.Request.TenantID, Session: e.Request.Session})
 	if err != nil {
 		return "", err
 	}
 	fields, err = sessionpg.OriginalSessionFields(current.Session)
 	if err != nil || !sameJSON(original, fields) || e.ValidateAt(s.now()) != nil {
 		return "", oauth.ErrAccessDenied
+	}
+	// A read is not Work, so a password/MFA reader's original factor is read
+	// here as introspection reads it: a disabled, replaced or reset factor ends
+	// the read.
+	if current.Session.MFAAuthentication() != (session.MFAAuthentication{}) {
+		if err := mfapostgres.ReadOAuthIssuerSessionFactors(ctx, s.pool, current.Session, 2*time.Second); err != nil {
+			var denied identity.ForbiddenError
+			var invalid identity.InvalidInputError
+			if errors.As(err, &denied) || errors.As(err, &invalid) {
+				return "", oauth.ErrAccessDenied
+			}
+			return "", publicError(ctx, err, oauth.ErrAccessDenied)
+		}
 	}
 	return b.UserID, nil
 }

@@ -178,7 +178,7 @@ func (s *Store) EndSession(ctx context.Context, e oauth.EndSessionExecution) (ou
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return out, oauth.ErrUnavailable
 	}
-	observed, err := s.endSessionBrowser(ctx, h.Grant.Tenant, e.Input.Session)
+	observed, err := s.mfaBrowserSession(ctx, RecoveryRequest{TenantID: h.Grant.Tenant, Session: e.Input.Session})
 	if err != nil {
 		return out, err
 	}

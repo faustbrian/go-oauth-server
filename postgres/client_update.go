@@ -126,7 +126,7 @@ func (s *Store) UpdateClient(ctx context.Context, e oauth.ClientUpdateExecution)
 	// The external policy callback may withdraw its owning actor epoch. The
 	// final public session-owner read must follow it, without renewing original
 	// invocation or encrypted-preparation custody.
-	current, err := s.recoverySession(ctx, RecoveryRequest{TenantID: r.Management.TenantID, Session: r.Management.Session})
+	current, err := s.mfaBrowserSession(ctx, RecoveryRequest{TenantID: r.Management.TenantID, Session: r.Management.Session})
 	if err != nil {
 		return out, err
 	}

@@ -394,11 +394,14 @@ func (s *Store) Recover(ctx context.Context, request RecoveryRequest) (out Recov
 	return out, publicError(ctx, err, oauth.ErrAccessDenied)
 }
 
-// endSessionBrowser reads the browser ending its own session. Logout only
-// reduces access, so beside a single-factor password session it accepts every
-// completed password/MFA session; the hint's grant source must still equal
-// this exact session, and the revoke still fences its original factor.
-func (s *Store) endSessionBrowser(ctx context.Context, tenant identity.TenantID, browser auth.BearerCredential) (session.GetResult, error) {
+// mfaBrowserSession reads a browser that may hold a completed password/MFA
+// session: RP-initiated end-session (logout only reduces access) and managed
+// client registration, reads and changes (whose Work fences the factor).
+// Beside a single-factor password session it authenticates every completed
+// password/MFA session; each caller still binds the exact original session
+// and refuses the profiles it does not admit. Other store reads keep
+// recoverySession's single-factor reader.
+func (s *Store) mfaBrowserSession(ctx context.Context, request RecoveryRequest) (session.GetResult, error) {
 	profile := s.config.Session.Profile
 	reader, err := sessionpg.NewSelectedSessionService(s.pool, sessionpg.SelectedSessionServiceConfig{
 		Repository: s.config.Session.Repository, Validation: s.config.Session.Validation,
@@ -407,7 +410,7 @@ func (s *Store) endSessionBrowser(ctx context.Context, tenant identity.TenantID,
 	if err != nil {
 		return session.GetResult{}, oauth.ErrUnavailable
 	}
-	return s.readBrowserSession(ctx, reader, RecoveryRequest{TenantID: tenant, Session: browser})
+	return s.readBrowserSession(ctx, reader, request)
 }
 
 func (s *Store) recoverySession(ctx context.Context, request RecoveryRequest) (session.GetResult, error) {

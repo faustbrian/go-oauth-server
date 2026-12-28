@@ -132,7 +132,7 @@ func (s *Store) managementObservation(ctx context.Context, c oauth.ClientManagem
 	if c.ValidateAt(s.now()) != nil {
 		return c, oauth.ErrAccessDenied
 	}
-	current, err := s.recoverySession(ctx, RecoveryRequest{TenantID: r.TenantID, Session: r.Session})
+	current, err := s.mfaBrowserSession(ctx, RecoveryRequest{TenantID: r.TenantID, Session: r.Session})
 	if err != nil {
 		return c, err
 	}
@@ -589,7 +589,7 @@ func (s *Store) recoverClientManagement(ctx context.Context, r RecoveryRequest) 
 	if r.OperationID == "identity.oauth-server.client-create" && record != string(r.CommandID) {
 		return out, oauth.ErrAccessDenied
 	}
-	observed, err := s.recoverySession(ctx, r)
+	observed, err := s.mfaBrowserSession(ctx, r)
 	if err != nil {
 		return out, err
 	}

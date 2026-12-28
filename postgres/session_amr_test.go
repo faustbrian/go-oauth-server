@@ -87,9 +87,9 @@ func TestMFASessionTransitionFencesIssuanceAndRefusesTheRest(t *testing.T) {
 	issue, plain, refuse := rule{true, true}, rule{false, true}, rule{false, false}
 	want := map[transition]rule{
 		createInteraction: issue, approveInteraction: issue, exchangeCode: issue, rotateRefresh: issue,
+		createManagedClient: issue, updateManagedClient: issue, deleteManagedClient: issue, rotateManagedSecret: issue,
 		denyInteraction: plain, endSession: plain, revokeAccess: plain, revokeFamily: plain, rejectReplay: plain,
-		createWorkload: refuse, deleteConsent: refuse, narrowConsent: refuse, createManagedClient: refuse, deleteManagedClient: refuse,
-		rotateManagedSecret: refuse, updateManagedClient: refuse, createDevice: refuse, approveDevice: refuse, denyDevice: refuse,
+		createWorkload: refuse, deleteConsent: refuse, narrowConsent: refuse, createDevice: refuse, approveDevice: refuse, denyDevice: refuse,
 		pollDevice: refuse, exchangeWorkload: refuse, exchangeHumanCode: refuse, createAPIKeyGrant: refuse, exchangeAPIKeyAccess: refuse,
 		prepareSessionAccessProof: refuse, issueSessionAccess: refuse,
 	}

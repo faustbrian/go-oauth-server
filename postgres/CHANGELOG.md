@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Managed client registration, reads, updates, deletion and secret rotation
+  accept a password session that completed TOTP, OTP or a security key. The
+  change Work fences that session's original factor through go-identity
+  mfa/postgres; reads check it as introspection does, so a disabled, replaced
+  or reset factor ends both. Pin mfa/postgres 2b50afc9 and the root that
+  admits these sessions.
+
 - RP-initiated end-session reads the browser through a reader that also
   authenticates completed password/MFA sessions, so a browser signed in with
   TOTP, OTP or a security key can end its own session. The ID-token hint's

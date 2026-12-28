@@ -125,14 +125,20 @@ func validSubjectCandidate(c Client, candidate *OIDCSubjectCandidate) bool {
 // by the adapter. It is not a caller-selected subject or a renewable proof.
 // ExpectedSubject is an immutable previous artifact projection for UserInfo.
 type OIDCClaimsInput struct {
-	Issuer                               Issuer
-	Environment                          string
-	TenantID                             identity.TenantID
-	UserID                               identity.UserID
-	ClientID, Nonce, ExpectedSubject     string
-	Scopes                               []string
-	IssuedAt, ExpiresAt, AuthenticatedAt time.Time
-	UserInfo                             bool
+	Issuer                           Issuer
+	Environment                      string
+	TenantID                         identity.TenantID
+	UserID                           identity.UserID
+	ClientID, Nonce, ExpectedSubject string
+	Scopes                           []string
+	IssuedAt, ExpiresAt              time.Time
+	// AuthenticatedAt is the signed auth_time and the max_age origin: the
+	// original session's primary proof time. For a password/MFA session that
+	// is the password proof, not the second factor's VerifiedAt, which
+	// go-identity defines as factor time and never a freshness origin, and
+	// which as a database stamp may lead the issuer clock past iat.
+	AuthenticatedAt time.Time
+	UserInfo        bool
 	// AMR is the original session's RFC 8176 authentication methods, sorted:
 	// mfa, otp and pwd for a password/TOTP or password/OTP session, or hwk,
 	// mfa and pwd for a password/security-key session. Empty means a

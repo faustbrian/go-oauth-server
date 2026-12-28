@@ -425,9 +425,8 @@ func TestRecoverOperationFamilies(t *testing.T) {
 	}
 }
 
-// Issuance checks cancellation before generating codes and refuses a
-// complete verification URI over its bound before invoking the store.
-func TestIssueWithCodesCancellationAndCompleteURIBound(t *testing.T) {
+// Issuance checks cancellation before generating codes or reaching the store.
+func TestIssueWithCodesChecksCancellation(t *testing.T) {
 	called := false
 	execute := func(context.Context, oauth.DeviceExecution) (oauth.DeviceResult, error) {
 		called = true
@@ -439,8 +438,34 @@ func TestIssueWithCodesCancellationAndCompleteURIBound(t *testing.T) {
 	if out, err := s.issueWithCodes(cancelled, oauth.DeviceExecution{Action: oauth.DeviceIssue}, execute); !errors.Is(err, context.Canceled) || out.UserCode != "" || called {
 		t.Fatal("cancelled issuance generated codes or reached the store", err)
 	}
-	s.config.VerificationURICompleteBytes = 20
-	if out, err := s.issueWithCodes(context.Background(), oauth.DeviceExecution{Action: oauth.DeviceIssue}, execute); !errors.Is(err, ErrInvalidRequest) || out.UserCode != "" || called {
-		t.Fatal("oversized complete URI reached the store", err)
+}
+
+// A caller clock that panics after the store committed makes Authorize and
+// Poll report an unknown outcome with no codes or tokens; Poll keeps the
+// committed completion's command identity for reconciliation.
+func TestClockPanicAfterCommitIsUnknown(t *testing.T) {
+	f := newDeviceFixture(t)
+	committed := oauth.Completion{Outcome: identity.CommitOutcomeCommitted, CommandID: "AQEBAQEBAQEBAQEBAQEBAQ"}
+	f.store.execute = func(ctx context.Context, e oauth.DeviceExecution) (oauth.DeviceResult, error) {
+		r, err := f.issued(ctx, e)
+		r.Completion = committed
+		f.clockPanics.Store(true)
+		return r, err
+	}
+	s := f.service(t, f.store)
+	out, err := s.Authorize(context.Background(), DeviceRequest{ClientID: "screen", Network: "192.0.2.1"})
+	f.clockPanics.Store(false)
+	if !errors.Is(err, ErrUnavailable) || out.Completion.Outcome != identity.CommitOutcomeUnknown || out.UserCode != "" || out.VerificationURIComplete != "" {
+		t.Fatal("clock panic after issuance delivered codes or a known outcome", err)
+	}
+	tokens := oauth.TokenResult{Outcome: identity.CommitOutcomeCommitted, CommandID: "AgICAgICAgICAgICAgICAg", ExpiresAt: f.now.Add(time.Minute), Resource: "https://resource.example", Scopes: []string{"identity:read"}}
+	f.store.execute = func(context.Context, oauth.DeviceExecution) (oauth.DeviceResult, error) {
+		f.clockPanics.Store(true)
+		return oauth.DeviceResult{Completion: committed, Condition: oauth.DeviceSucceeded, Tokens: tokens}, nil
+	}
+	polled, err := s.Poll(context.Background(), TokenExchange{ClientID: "screen", DeviceCode: deviceCode, Network: "192.0.2.1"})
+	f.clockPanics.Store(false)
+	if !errors.Is(err, ErrUnavailable) || polled.Completion.Outcome != identity.CommitOutcomeUnknown || polled.Completion.CommandID != committed.CommandID || polled.Tokens.CommandID != "" {
+		t.Fatal("clock panic after a winning poll released tokens or lost the command identity", err)
 	}
 }

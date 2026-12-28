@@ -2,6 +2,7 @@ package device
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,6 +67,9 @@ type deviceFixture struct {
 	now     time.Time
 	browser auth.BearerCredential
 	session *session.SessionObservation
+	// clockPanics makes the shared core and device clock panic, as a hostile
+	// caller-supplied clock would, after the store has returned.
+	clockPanics *atomic.Bool
 }
 
 const fixtureIssuer = "https://issuer.example"
@@ -98,7 +102,13 @@ func newDeviceFixture(t *testing.T) deviceFixture {
 	reader := fixtureSessionReader(func(context.Context, session.SessionLookup) (session.SessionObservation, error) {
 		return *observation, nil
 	})
-	clock := fixtureClock(func() time.Time { return now })
+	clockPanics := &atomic.Bool{}
+	clock := fixtureClock(func() time.Time {
+		if clockPanics.Load() {
+			panic("clock diagnostic")
+		}
+		return now
+	})
 	sessions, err := session.NewSessionService(reader, session.ServiceConfig{Profile: session.StorageStatefulOpaque, Audience: "identity-service", Clock: clock, MaximumDuration: time.Second, ClockUncertainty: time.Millisecond, LookupKeys: []session.DigestKey{key}})
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +122,7 @@ func newDeviceFixture(t *testing.T) deviceFixture {
 	}
 	config := Config{Enabled: true, TenantID: "tenant", VerificationURI: fixtureIssuer + "/device", TokenEndpoint: fixtureIssuer + "/token", AuthorizationEndpoint: fixtureIssuer + "/device_authorization", TTL: 10 * time.Minute, PollInterval: 5 * time.Second, VerificationURICompleteBytes: 512, LookupLimit: 10}
 	store := &fixtureStore{policy: config}
-	return deviceFixture{core: core, config: config, store: store, now: now, browser: auth.NewBearerCredential(wire), session: observation}
+	return deviceFixture{core: core, config: config, store: store, now: now, browser: auth.NewBearerCredential(wire), session: observation, clockPanics: clockPanics}
 }
 
 func (f deviceFixture) service(t *testing.T, store Store) *Service {

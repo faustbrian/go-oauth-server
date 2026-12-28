@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Managed client registration, reads, updates, deletion and secret rotation
+  admit a password session that completed TOTP, OTP or a security key, beside
+  a single-factor password session. The sensitive 15-minute age still applies
+  to the password proof; recovery-code, organization and passkey sessions are
+  still refused.
+
 - Authorize and continue answer a genuine password session completed with a
   recovery code with `login_required` instead of refusing it: the session is
   valid but below the factor policy, so the browser must sign in again with

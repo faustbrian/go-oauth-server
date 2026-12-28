@@ -7,6 +7,7 @@ import (
 	"time"
 
 	authv3 "github.com/faustbrian/go-authentication/v3"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	oauthserver "github.com/faustbrian/go-oauth-server"
 )
@@ -120,6 +121,49 @@ func TestAuthorizeAdmitsOnlyPasswordAndPasswordMFASessions(t *testing.T) {
 			}
 			if !errors.Is(err, oauthserver.ErrAccessDenied) || calls != 0 || result.Continuation != (oauthserver.Token{}) {
 				t.Fatal("refused session profile reached OAuth persistence", err, calls)
+			}
+		})
+	}
+}
+
+// Managed client registration admits a single-factor password session and a
+// password/TOTP session, and refuses recovery-code, organization and passkey
+// sessions before the store is reached.
+func TestClientCreateAdmitsOnlyPasswordAndPasswordMFASessions(t *testing.T) {
+	sessions, bearer, now, observed := coreSessionFixture(t)
+	profiles := authorizeProfiles(t, observed, now)
+	c := coreConfig(t, now)
+	owner, _ := oauthserver.NewPlatformOwner("platform")
+	scopes, _ := oauthserver.NewScopeCatalog([]string{"identity:read"})
+	c.ManagedClients = &oauthserver.ManagedClientPolicy{Owner: owner, TenantID: "tenant", Redirects: []string{"https://client.example/cb"}, Scopes: scopes}
+	csrf, _ := session.NewCSRFToken()
+	key, _ := identity.NewIdempotencyKey([]byte("client-create-mfa"))
+	r := oauthserver.ClientManagementRequest{Owner: owner, TenantID: "tenant", Session: bearer, CSRF: csrf, Origin: c.Issuer.String(), Network: "192.0.2.1", RequestKey: key, Redirects: []string{"https://client.example/cb"}, Scopes: []string{"identity:read"}}
+	for name, record := range profiles {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			store := managedStore{call: func(_ context.Context, e oauthserver.ClientManagementExecution) (oauthserver.ClientManagementResult, error) {
+				calls++
+				if e.ValidateAt(now) != nil {
+					t.Fatal("admitted session lost management custody")
+				}
+				return oauthserver.ClientManagementResult{Completion: oauthserver.Completion{Outcome: identity.CommitOutcomeCommitted}}, nil
+			}}
+			service, err := oauthserver.NewService(c, oauthserver.Dependencies{Sessions: sessions, Store: store, Clients: store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec, _ := record.Bindings()
+			observed.Session, observed.Current, observed.Active = record, spec.Authority, true
+			_, err = service.ClientCreate(context.Background(), r)
+			if name == "password" || name == "password/TOTP" {
+				if err != nil || calls != 1 {
+					t.Fatal("admitted session could not register a client", err)
+				}
+				return
+			}
+			if err == nil || calls != 0 {
+				t.Fatal("refused session profile reached client management", err, calls)
 			}
 		})
 	}

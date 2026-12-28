@@ -8,7 +8,6 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
-	authv3 "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -58,11 +57,12 @@ func (e ClientReadExecution) ValidateAt(now time.Time) error {
 		return ErrAccessDenied
 	}
 	b, err := e.Session.Session.Bindings()
-	if err != nil || b.TenantID != e.Request.TenantID || b.Authentication.Kind != session.AuthenticationVerified || b.Authentication.Proof.Method != "password" || b.Authentication.Proof.Assurance != authv3.AssuranceSingleFactor {
+	if err != nil || b.TenantID != e.Request.TenantID {
 		return ErrAccessDenied
 	}
-	a, err := b.Authority.Bindings()
-	if err != nil || a.Organization.Present || a.Factor.Present || a.Passkey.Present {
+	// A single-factor password session or a completed password/MFA one; the
+	// store fences an MFA session's original factor in protected Work.
+	if admitted, _ := browserSessionAdmission(e.Session.Session, b); !admitted {
 		return ErrAccessDenied
 	}
 	return nil

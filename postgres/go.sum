@@ -220,6 +220,8 @@ github.com/faustbrian/go-migrations/v5 v5.0.0 h1:0eY0tapq+r4X+iCm4STty4Oz3wY669N
 github.com/faustbrian/go-migrations/v5 v5.0.0/go.mod h1:v00FVN10yRBkMTZSD1rDkRGBFRokx6BbmMNTBKVV66Q=
 github.com/faustbrian/go-oauth-server v0.0.0-20261228013934-4da824de82e1 h1:eD1aokb3YANQBNNpJXBZs3HlbqqSTbtqprV/injejdo=
 github.com/faustbrian/go-oauth-server v0.0.0-20261228013934-4da824de82e1/go.mod h1:HnToicQOEaYsJsrBl193kL0TC4JjcRc5ax2NChNGL3g=
+github.com/faustbrian/go-oauth-server v0.0.0-20261230094517-8217ed08112f h1:hq6dZKJlNWesY5S2XLJXg5lrpv7dbdgy33Kl+S5dMLM=
+github.com/faustbrian/go-oauth-server v0.0.0-20261230094517-8217ed08112f/go.mod h1:HnToicQOEaYsJsrBl193kL0TC4JjcRc5ax2NChNGL3g=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261223020926-d7f98abdf59f h1:nmcksKqe7RABH4aD7xNOwcEvJIPWwqVGwlTTD4oo3wI=
 github.com/faustbrian/go-oauth-server/device v0.0.0-20261223020926-d7f98abdf59f/go.mod h1:hGG4OALuSuscbzDlmS4v67A3g2oVYxyT/+KR2/sOnU8=
 github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261224065621-02294254d61c h1:CntDTU4Se2/h7YpAuG0aWJOYcCriKwFEhYtNvEGCS7k=

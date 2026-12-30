@@ -40,7 +40,7 @@ require (
 	github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/session/postgres v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-migrations/v3 v3.2.2
-	github.com/faustbrian/go-oauth-server v0.0.0-20261228013934-4da824de82e1
+	github.com/faustbrian/go-oauth-server v0.0.0-20261230094517-8217ed08112f
 	github.com/faustbrian/go-oauth-server/device v0.0.0-20261223020926-d7f98abdf59f
 	github.com/faustbrian/go-oauth-server/oidc v0.0.0-20261224065621-02294254d61c
 	github.com/faustbrian/go-organization v0.0.0-20261202083413-04c3c75c2bf0

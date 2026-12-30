@@ -3,6 +3,7 @@ package oauthpostgres
 import (
 	"github.com/faustbrian/go-identity/session"
 	oauth "github.com/faustbrian/go-oauth-server"
+	"github.com/faustbrian/go-oauth-server/internal/mfafactor"
 )
 
 // sessionAMR returns the RFC 8176 methods a grant's original session
@@ -19,12 +20,11 @@ func sessionAMR(original session.Session) ([]string, error) {
 	if err != nil {
 		return nil, oauth.ErrAccessDenied
 	}
-	switch spec.Method {
-	case "totp", "otp":
-		return []string{"mfa", "otp", "pwd"}, nil
-	case "security-key":
-		return []string{"hwk", "mfa", "pwd"}, nil
-	default:
+	if !mfafactor.Admitted(spec.Method) {
 		return nil, oauth.ErrAccessDenied
 	}
+	if spec.Method == "security-key" {
+		return []string{"hwk", "mfa", "pwd"}, nil
+	}
+	return []string{"mfa", "otp", "pwd"}, nil
 }

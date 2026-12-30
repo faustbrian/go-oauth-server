@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Delegated human-code token exchange admits an access token whose grant
+  came from a password session that completed TOTP, OTP or a security key.
+  The exchange fences that second factor in its transaction, as code exchange
+  and refresh rotation do. Every issuing transition now refuses a grant from
+  a recovery-code-completed session before its transaction, as
+  browserSessionAdmission does; organization and passkey sessions are still
+  refused. Pins go-identity mfa/postgres 780407df5, whose issuer factor fence
+  admits the exchange.
+
 - Managed client registration, reads, updates, deletion and secret rotation
   accept a password session that completed TOTP, OTP or a security key. The
   change Work fences that session's original factor through go-identity

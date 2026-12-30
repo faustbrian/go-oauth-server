@@ -7,6 +7,7 @@ import (
 	"time"
 
 	authv3 "github.com/faustbrian/go-authentication/v3"
+	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	oauth "github.com/faustbrian/go-oauth-server"
 )
@@ -86,11 +87,11 @@ func TestMFASessionTransitionFencesIssuanceAndRefusesTheRest(t *testing.T) {
 	type rule struct{ fence, allowed bool }
 	issue, plain, refuse := rule{true, true}, rule{false, true}, rule{false, false}
 	want := map[transition]rule{
-		createInteraction: issue, approveInteraction: issue, exchangeCode: issue, rotateRefresh: issue,
+		createInteraction: issue, approveInteraction: issue, exchangeCode: issue, rotateRefresh: issue, exchangeHumanCode: issue,
 		createManagedClient: issue, updateManagedClient: issue, deleteManagedClient: issue, rotateManagedSecret: issue,
 		denyInteraction: plain, endSession: plain, revokeAccess: plain, revokeFamily: plain, rejectReplay: plain,
 		createWorkload: refuse, deleteConsent: refuse, narrowConsent: refuse, createDevice: refuse, approveDevice: refuse, denyDevice: refuse,
-		pollDevice: refuse, exchangeWorkload: refuse, exchangeHumanCode: refuse, createAPIKeyGrant: refuse, exchangeAPIKeyAccess: refuse,
+		pollDevice: refuse, exchangeWorkload: refuse, createAPIKeyGrant: refuse, exchangeAPIKeyAccess: refuse,
 		prepareSessionAccessProof: refuse, issueSessionAccess: refuse,
 	}
 	for t0 := createInteraction; t0 <= issueSessionAccess; t0++ {
@@ -107,5 +108,36 @@ func TestMFASessionTransitionFencesIssuanceAndRefusesTheRest(t *testing.T) {
 	}
 	if _, allowed := mfaSessionTransition(0); allowed {
 		t.Fatal("zero transition admitted")
+	}
+}
+
+// A grant from a password/MFA session reaches delegated human-code exchange
+// only when its second factor is one the issuer admits; a recovery-code
+// session is refused before any Work, while revocation stays reachable.
+func TestMFASessionSourceRefusesRecoveryCodeIssuance(t *testing.T) {
+	for _, method := range []string{"totp", "otp", "security-key"} {
+		admitted, _ := amrSession(t, method, nil)
+		for _, t0 := range []transition{exchangeHumanCode, exchangeCode, rotateRefresh, approveInteraction} {
+			if fence, err := mfaSessionSource(t0, admitted); err != nil || !fence {
+				t.Fatal("admitted second factor was not fenced for issuance", method, t0, err)
+			}
+		}
+		if fence, err := mfaSessionSource(revokeFamily, admitted); err != nil || fence {
+			t.Fatal("revocation of an admitted MFA grant changed", method, err)
+		}
+	}
+	recovery, _ := amrSession(t, "recovery-code", nil)
+	for _, t0 := range []transition{exchangeHumanCode, exchangeCode, rotateRefresh, approveInteraction, createInteraction} {
+		if fence, err := mfaSessionSource(t0, recovery); !errors.As(err, new(identity.ForbiddenError)) || fence {
+			t.Fatal("recovery-code session reached an issuing transition", t0, err)
+		}
+	}
+	if fence, err := mfaSessionSource(revokeFamily, recovery); err != nil || fence {
+		t.Fatal("revocation from a recovery-code source became unreachable", err)
+	}
+	for _, t0 := range []transition{pollDevice, approveDevice, createAPIKeyGrant} {
+		if _, err := mfaSessionSource(t0, recovery); !errors.As(err, new(identity.ForbiddenError)) {
+			t.Fatal("refused transition admitted a password/MFA source", t0, err)
+		}
 	}
 }

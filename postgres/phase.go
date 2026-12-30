@@ -784,9 +784,9 @@ func (p *phase) check(ctx context.Context, w kernel.Work, final bool) error {
 		// the same confirmed enrollment at the same generation whenever the
 		// grant issues credentials; revocation stays reachable without it.
 		if mfa {
-			fence, allowed := mfaSessionTransition(p.input.Transition)
-			if !allowed {
-				return identity.ForbiddenError{}
+			fence, err := mfaSessionSource(p.input.Transition, original)
+			if err != nil {
+				return err
 			}
 			if fence {
 				if err := mfapostgres.RequireOAuthIssuerSessionFactors(ctx, w, p, original); err != nil {
@@ -1793,22 +1793,42 @@ func minTime(a, b time.Time) time.Time {
 
 // mfaSessionTransition reports how a grant or managed client change whose
 // original session completed password/MFA may run a transition. Issuing ones
-// (a new interaction, its approval, code exchange and refresh rotation) and
-// managed-client registration, update, deletion and secret rotation proceed
-// only with the factor fenced; a denial, end-session and every revocation
-// (including replay rejection) proceed without it, so an old grant stays
-// revocable. Every other transition, including delegated human-code exchange,
-// device grants and consent changes, is refused: those profiles admit no MFA
-// session yet.
+// (a new interaction, its approval, code exchange, refresh rotation and
+// delegated human-code exchange) and managed-client registration, update,
+// deletion and secret rotation proceed only with the factor fenced; a denial,
+// end-session and every revocation (including replay rejection) proceed
+// without it, so an old grant stays revocable. Every other transition,
+// including device grants and consent changes, is refused: those profiles
+// admit no MFA session yet.
+// mfaSessionSource decides whether a transition may act on a grant whose
+// original session completed password/MFA. A refused transition is
+// Forbidden. An issuing one also needs a second factor the issuer admits
+// (TOTP, OTP or a security key, as browserSessionAdmission does): a
+// recovery-code session never meets the factor policy, so it is refused here
+// before any Work, and the caller still fences the admitted factor. Denials
+// and revocations need neither, so an old grant stays revocable.
+func mfaSessionSource(t transition, original session.Session) (fence bool, err error) {
+	fence, allowed := mfaSessionTransition(t)
+	if !allowed {
+		return false, identity.ForbiddenError{}
+	}
+	if fence {
+		if _, err := sessionAMR(original); err != nil {
+			return false, identity.ForbiddenError{}
+		}
+	}
+	return fence, nil
+}
+
 func mfaSessionTransition(t transition) (fence, allowed bool) {
 	switch t {
-	case createInteraction, approveInteraction, exchangeCode, rotateRefresh,
+	case createInteraction, approveInteraction, exchangeCode, rotateRefresh, exchangeHumanCode,
 		createManagedClient, updateManagedClient, deleteManagedClient, rotateManagedSecret:
 		return true, true
 	case denyInteraction, endSession, revokeAccess, revokeFamily, rejectReplay:
 		return false, true
 	case createWorkload, deleteConsent, narrowConsent,
-		createDevice, approveDevice, denyDevice, pollDevice, exchangeWorkload, exchangeHumanCode, createAPIKeyGrant, exchangeAPIKeyAccess,
+		createDevice, approveDevice, denyDevice, pollDevice, exchangeWorkload, createAPIKeyGrant, exchangeAPIKeyAccess,
 		prepareSessionAccessProof, issueSessionAccess:
 		return false, false
 	default:

@@ -3,6 +3,7 @@ package oauthserver
 import (
 	authv3 "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-identity/session"
+	"github.com/faustbrian/go-oauth-server/internal/mfafactor"
 )
 
 // browserSessionAdmission reports whether a verified tenant session may act
@@ -33,10 +34,10 @@ func browserSessionAdmission(record session.Session, spec session.SessionSpec) (
 	if err != nil || !authority.Factor.Present || spec.Authentication.Proof.Purpose != session.PasswordMFAPrimaryPurpose || string(mfa.PrimaryCommandID) != string(spec.Authentication.Proof.ID) {
 		return false, false
 	}
-	switch mfa.Method {
-	case "totp", "otp", "security-key":
+	switch {
+	case mfafactor.Admitted(mfa.Method):
 		return true, false
-	case "recovery-code":
+	case mfa.Method == "recovery-code":
 		return false, true
 	default:
 		return false, false

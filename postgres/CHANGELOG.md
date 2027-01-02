@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The device authorization flow admits a password session that completed
+  TOTP, OTP or a security key: it can issue a device code, approve one, and
+  its approved grant's polls issue tokens. Issuance, approval and the issuing
+  poll fence that session's original factor in their Work, so a disabled,
+  replaced or reset factor ends each; denial, cancellation, expiry and empty
+  polls need no factor. A recovery-code source is refused before Work. The
+  review page reads the browser through the MFA-capable session reader. Pins
+  go-identity session/postgres and mfa/postgres 508f7f571.
+
 - Delegated human-code token exchange admits an access token whose grant
   came from a password session that completed TOTP, OTP or a security key.
   The exchange fences that second factor in its transaction, as code exchange

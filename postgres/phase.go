@@ -1798,8 +1798,9 @@ func minTime(a, b time.Time) time.Time {
 // deletion and secret rotation proceed only with the factor fenced; a denial,
 // end-session and every revocation (including replay rejection) proceed
 // without it, so an old grant stays revocable. Every other transition,
-// including device grants and consent changes, is refused: those profiles
-// admit no MFA session yet.
+// including consent changes, is refused: those profiles admit no MFA session
+// yet. Device transitions never reach this table: check returns into
+// checkDevice first, which takes its MFA rule from deviceSourceDerivation.
 // mfaSessionSource decides whether a transition may act on a grant whose
 // original session completed password/MFA. A refused transition is
 // Forbidden. An issuing one also needs a second factor the issuer admits

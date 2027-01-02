@@ -12,6 +12,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	mfapostgres "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
 	sessionpg "github.com/faustbrian/go-identity/session/postgres"
@@ -200,9 +201,20 @@ func (p *phase) checkDevice(ctx context.Context, w kernel.Work, final bool) erro
 			if err != nil {
 				return identity.ForbiddenError{}
 			}
-			directory, credential, policy, err := sessionpg.OriginalSessionAdmission(p.store.config.Session.Profile, original, p.input.Binding)
+			derive, mfa, err := deviceSourceDerivation(original, sessionpg.OriginalSessionAdmission, sessionpg.OriginalMFAPasswordSessionAdmission)
 			if err != nil {
 				return err
+			}
+			directory, credential, policy, err := derive(p.store.config.Session.Profile, original, p.input.Binding)
+			if err != nil {
+				return err
+			}
+			// The factor is fenced before the directory, credential and
+			// policy, in the same order as every other issuer session check.
+			if mfa && m.Action == oauth.DeviceApprove {
+				if err := mfapostgres.RequireOAuthDeviceSessionFactors(ctx, w, p, original); err != nil {
+					return err
+				}
 			}
 			if err := w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
 				return err
@@ -332,15 +344,27 @@ func (p *phase) checkDeviceSource(ctx context.Context, w kernel.Work, now time.T
 		return identity.ForbiddenError{}
 	}
 	b := p.input.Binding
-	derive := sessionpg.OriginalSessionAdmission
+	single, multi := sessionDerivation(sessionpg.OriginalSessionAdmission), sessionDerivation(sessionpg.OriginalMFAPasswordSessionAdmission)
 	if !browser {
 		// The session owner derives original human expectations without
 		// relabeling this actual client actor or anonymous device flow.
-		derive = sessionpg.OriginalDeviceGrantAdmission
+		single, multi = sessionpg.OriginalDeviceGrantAdmission, sessionpg.OriginalMFADeviceGrantAdmission
+	}
+	derive, mfa, err := deviceSourceDerivation(original, single, multi)
+	if err != nil {
+		return err
 	}
 	directory, credential, authz, err := derive(p.store.config.Session.Profile, original, b)
 	if err != nil {
 		return err
+	}
+	// Approval and the poll that issues the grant's tokens fence the source
+	// session's original factor; denial, cancellation, expiry and empty polls
+	// only reduce access and need no live factor.
+	if m := p.input.Device; mfa && (browser && m.Action == oauth.DeviceApprove || !browser && m.Condition == oauth.DeviceSucceeded) {
+		if err := mfapostgres.RequireOAuthDeviceSessionFactors(ctx, w, p, original); err != nil {
+			return err
+		}
 	}
 	if err := w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
 		return err
@@ -467,15 +491,44 @@ func (p *phase) mutateDevice(ctx context.Context, w kernel.Work) error {
 	return p.device.storage.Apply(ctx, w, mutation, effect)
 }
 
+// sessionDerivation is a session owner's pure mapping from a frozen source
+// session to the expectations its live owners must still match.
+type sessionDerivation func(sessionpg.IdentifierAdmissionConfig, session.Session, identity.CommandBinding) (kernel.DirectoryAuthorityAdmission, kernel.CredentialAdmission, kernel.UserAuthorizationAdmission, error)
+
+// deviceSourceDerivation selects the derivation for a device source session:
+// single for a session without a second factor, or multi for a password/MFA
+// session whose second factor the issuer admits (internal/mfafactor, through
+// sessionAMR). A recovery-code or any other MFA source is refused before Work
+// touches it, as browserSessionAdmission refuses it at authorize. The bool
+// reports an MFA source, whose factor the caller must fence.
+func deviceSourceDerivation(original session.Session, single, multi sessionDerivation) (sessionDerivation, bool, error) {
+	if original.MFAAuthentication() == (session.MFAAuthentication{}) {
+		return single, false, nil
+	}
+	if _, err := sessionAMR(original); err != nil {
+		return nil, false, identity.ForbiddenError{}
+	}
+	return multi, true, nil
+}
+
 func (p *phase) checkDeviceIssuanceSource(ctx context.Context, w kernel.Work, now time.Time) error {
 	g := p.input.Grant
 	original, err := sessionpg.OriginalSessionFromFields(g.Tenant, g.User, g.Source)
 	if err != nil {
 		return identity.ForbiddenError{}
 	}
-	directory, credential, policy, err := sessionpg.OriginalDeviceIssuanceAdmission(p.store.config.Session.Profile, original, p.input.Binding)
+	derive, mfa, err := deviceSourceDerivation(original, sessionpg.OriginalDeviceIssuanceAdmission, sessionpg.OriginalMFADeviceIssuanceAdmission)
 	if err != nil {
 		return err
+	}
+	directory, credential, policy, err := derive(p.store.config.Session.Profile, original, p.input.Binding)
+	if err != nil {
+		return err
+	}
+	if mfa {
+		if err := mfapostgres.RequireOAuthDeviceSessionFactors(ctx, w, p, original); err != nil {
+			return err
+		}
 	}
 	if err := w.RequireActiveDirectoryAuthority(ctx, p, directory); err != nil {
 		return err

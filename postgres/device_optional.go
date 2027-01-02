@@ -119,7 +119,9 @@ func (b *DeviceBridge) ObserveDeviceReview(ctx context.Context, p oauth.DeviceSe
 	if p.Request.TenantID != b.participant.policy.TenantID || p.ValidateAt(b.store.now()) != nil {
 		return session.GetResult{}, oauth.ErrAccessDenied
 	}
-	current, err := b.store.recoverySession(ctx, RecoveryRequest{TenantID: p.Request.TenantID, Session: p.Request.Session})
+	// The MFA-capable reader also admits a password session completed with
+	// TOTP, OTP or a security key; the device Work fences that factor.
+	current, err := b.store.mfaBrowserSession(ctx, RecoveryRequest{TenantID: p.Request.TenantID, Session: p.Request.Session})
 	if err != nil {
 		return session.GetResult{}, err
 	}

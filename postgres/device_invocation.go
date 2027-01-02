@@ -104,11 +104,11 @@ func (s *Store) stageDeviceInvocation(ctx context.Context, in deviceInvocation, 
 	return p, nil
 }
 
-func (s *Store) devicePhase(c oauth.Client, m deviceMutation, id identity.CommandID, network string, participant *deviceParticipant) *phase {
-	r := m.Before
-	if m.Action == oauth.DeviceIssue {
-		r = m.After
-	}
+// deviceGrant is the grant a device command acts on. Once the record holds an
+// approved grant, its own frozen grant and source session are authoritative
+// and nothing supplied beside the record replaces them; before approval the
+// record's issuance subject supplies the source.
+func deviceGrant(c oauth.Client, m deviceMutation, r deviceRecord) grantRecord {
 	g := grantRecord{ID: r.ID, Tenant: r.Tenant, ClientID: c.ID, ClientVersion: c.Version, ClientFingerprint: clientFingerprint(c), Resource: r.Details.Resource, Scopes: slices.Clone(r.Details.Scopes), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt}
 	if r.Details.Grant != nil {
 		g = *r.Details.Grant
@@ -118,6 +118,15 @@ func (s *Store) devicePhase(c oauth.Client, m deviceMutation, id identity.Comman
 		g.User = m.Issuance.User
 		g.Source = slices.Clone(m.Issuance.Source)
 	}
+	return g
+}
+
+func (s *Store) devicePhase(c oauth.Client, m deviceMutation, id identity.CommandID, network string, participant *deviceParticipant) *phase {
+	r := m.Before
+	if m.Action == oauth.DeviceIssue {
+		r = m.After
+	}
+	g := deviceGrant(c, m, r)
 	p := &phase{store: s, client: c, device: participant, input: phaseInput{Schema: 1, Configuration: s.identity, Transition: deviceTransition(m.Action), Grant: g, Scopes: slices.Clone(r.Details.Scopes), CreatedAt: s.now(), Intent: s.intent("device-command-v1", deviceOperationFor(m.Action), string(id), r.ID, network), Network: network, Device: &m}}
 	p.bind(id, deviceOperationFor(m.Action), r.ID)
 	return p

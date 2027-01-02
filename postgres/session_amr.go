@@ -23,8 +23,14 @@ func sessionAMR(original session.Session) ([]string, error) {
 	if !mfafactor.Admitted(spec.Method) {
 		return nil, oauth.ErrAccessDenied
 	}
-	if spec.Method == "security-key" {
+	// Each admitted method maps to its methods on purpose: a method admitted
+	// later stays refused here until its AMR is added, rather than claiming otp.
+	switch spec.Method {
+	case "totp", "otp":
+		return []string{"mfa", "otp", "pwd"}, nil
+	case "security-key":
 		return []string{"hwk", "mfa", "pwd"}, nil
+	default:
+		return nil, oauth.ErrAccessDenied
 	}
-	return []string{"mfa", "otp", "pwd"}, nil
 }
